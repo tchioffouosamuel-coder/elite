@@ -164,9 +164,10 @@ export async function fetchClassement(
 export async function fetchPalmares(
   trimestreId?: number,
   classeId?: number,
+  sousSystemeId?: number,
 ): Promise<Palmares> {
   const { data } = await http.get<ApiResponse<Palmares>>("/palmares", {
-    params: { trimestre_id: trimestreId, classe_id: classeId },
+    params: { trimestre_id: trimestreId, classe_id: classeId, sous_systeme_id: sousSystemeId },
   });
   return data.data;
 }

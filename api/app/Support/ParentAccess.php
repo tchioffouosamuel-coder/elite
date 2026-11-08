@@ -71,4 +71,20 @@ class ParentAccess
 
         return $eleve;
     }
+
+    /**
+     * Vrai si au moins une des fiches tuteur du compte connecté garde le
+     * droit de voir les résultats de cet enfant — un même enfant a parfois
+     * plusieurs tuteurs liés au même compte (rare), il suffit qu'un seul
+     * lien l'autorise encore.
+     */
+    public static function peutVoirResultats(User $user, Eleve $eleve): bool
+    {
+        $tuteurIds = self::tuteurs($user)->pluck('id');
+
+        return $eleve->tuteurs()
+            ->whereIn('tuteurs.id', $tuteurIds)
+            ->wherePivot('voir_resultats', true)
+            ->exists();
+    }
 }

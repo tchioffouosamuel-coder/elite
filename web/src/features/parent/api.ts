@@ -359,17 +359,16 @@ export interface MatiereNotesEnfant {
   mode?: "note" | "appreciation";
   bareme?: number | null;
   notes: NoteSequenceValeur[];
-  moyenne: number | null;
   tendance: TendanceNote;
 }
 
+/** Jamais de moyenne trimestrielle ici : réservée au bulletin officiel publié (cf. ParentEspaceController::notes()). */
 export interface NotesSequenceEnfant {
   eleve: { id: number; nom_complet: string };
   trimestre: { id: number; libelle: string };
   sequences: { id: number; libelle: string }[];
   matieres?: MatiereNotesEnfant[];
   competences?: MatiereNotesEnfant[];
-  moyenne_generale: number | null;
   tendance_generale: TendanceNote;
 }
 

@@ -723,6 +723,12 @@ function DemandesArticlesSection({ onTraitee }: { onTraitee: () => void }) {
 
             {d.donnees.notes && <p className="mt-3 rounded-lg bg-cream-100 px-3 py-2 text-xs text-navy-600">{d.donnees.notes}</p>}
 
+            {d.photo_url && (
+              <a href={d.photo_url} target="_blank" rel="noreferrer" className="mt-3 inline-block">
+                <img src={d.photo_url} alt="" className="h-20 w-20 rounded-lg border border-navy-100 object-cover" />
+              </a>
+            )}
+
             {d.statut === 'rejetee' && d.motif_rejet && (
               <p className="mt-3 rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700">
                 <b>Motif du rejet :</b> {d.motif_rejet}

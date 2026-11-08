@@ -636,6 +636,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             Route::post('tuteurs/{id}/reinitialiser-mot-de-passe', [TuteurController::class, 'reinitialiserMotDePasse'])->name('tuteurs.reinitialiser-mot-de-passe')->middleware('permission:tuteurs.comptes');
             Route::post('tuteurs/{id}/enfants', [TuteurController::class, 'rattacherEnfants'])->name('tuteurs.rattacher-enfants')->middleware('permission:tuteurs.update');
             Route::delete('tuteurs/{id}/enfants/{eleveId}', [TuteurController::class, 'detacherEnfant'])->name('tuteurs.detacher-enfant')->middleware('permission:tuteurs.update');
+            Route::post('tuteurs/{id}/enfants/{eleveId}/basculer-resultats', [TuteurController::class, 'basculerVisibiliteResultats'])->name('tuteurs.enfants.basculer-resultats')->middleware('permission:tuteurs.update');
             Route::delete('tuteurs/{id}/compte-parent', [TuteurController::class, 'supprimerCompteParent'])->name('tuteurs.supprimer-compte-parent')->middleware('permission:tuteurs.comptes');
             Route::post('tuteurs/{id}/supprimer-compte-parent', [TuteurController::class, 'supprimerCompteParent'])->name('tuteurs.supprimer-compte-parent-post')->middleware('permission:tuteurs.comptes');
             Route::post('tuteurs/comptes-parent-lot', [TuteurController::class, 'creerComptesParentLot'])->name('tuteurs.comptes-parent-lot')->middleware('permission:tuteurs.comptes');
@@ -772,6 +773,8 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
                 Route::put('budgets/{id}/note-gestion', [PersonnelEspaceController::class, 'modifierNoteGestionBudget'])->name('budgets.note-gestion');
                 Route::get('budgets/{id}/bilan/pdf', [PersonnelEspaceController::class, 'bilanBudgetPdf'])->name('budgets.bilan-pdf');
                 Route::get('bibliotheque', [PersonnelEspaceController::class, 'bibliotheque'])->name('bibliotheque.index');
+                Route::get('paie', [PersonnelEspaceController::class, 'mesBulletinsPaie'])->name('paie.index');
+                Route::get('paie/{id}/pdf', [PersonnelEspaceController::class, 'bulletinPaiePdf'])->name('paie.pdf');
             });
 
             /*

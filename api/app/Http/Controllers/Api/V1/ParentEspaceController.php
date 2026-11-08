@@ -496,17 +496,23 @@ class ParentEspaceController extends Controller
 
     /**
      * Notes de séquence de l'enfant (point 23) : par matière (ou compétence
-     * au primaire) et une moyenne générale, chacune accompagnée d'une
-     * tendance par rapport à la séquence précédente — jamais de rang ni de
-     * moyenne de classe, qui resteraient réservés au personnel (cf.
-     * {@see NoteEleveController}, dont ce point de terminaison est une
-     * version allégée). Les résultats trimestriels (bulletin) restent soumis
-     * à l'activation par l'admin ({@see bulletin()}) ; la séquence, elle, est
-     * toujours visible dès qu'une note existe.
+     * au primaire), chacune accompagnée d'une tendance par rapport à la
+     * séquence précédente — jamais de rang, de moyenne de classe, ni de
+     * moyenne/note trimestrielle, qui resteraient réservés au personnel et au
+     * bulletin officiel (cf. {@see NoteEleveController}, dont ce point de
+     * terminaison est une version allégée). Les résultats trimestriels
+     * (bulletin) restent soumis à l'activation par l'admin
+     * ({@see bulletin()}) ; la séquence, elle, est toujours visible dès
+     * qu'une note existe — sauf si ce tuteur a été désactivé pour cet enfant
+     * ({@see \App\Support\ParentAccess::peutVoirResultats()}).
      */
     public function notes(Request $request, int $eleveId): JsonResponse
     {
         $eleve = ParentAccess::assertEnfant($request->user(), $eleveId);
+
+        if (! ParentAccess::peutVoirResultats($request->user(), $eleve)) {
+            return ApiResponse::error("L'accès aux résultats de cet enfant a été désactivé par l'établissement.", 403);
+        }
 
         if (! $eleve->classe) {
             return ApiResponse::error("Cet élève n'est affecté à aucune classe.", 422);
@@ -579,7 +585,7 @@ class ParentEspaceController extends Controller
         return 'stagnation';
     }
 
-    /** @return array{matieres: Collection, moyenne_generale: ?float, tendance_generale: ?string} */
+    /** @return array{matieres: Collection, tendance_generale: ?string} */
     private function notesParMatiereSansClassement(Eleve $eleve, Trimestre $trimestre, Collection $sequences, ?Sequence $courante, ?Sequence $precedente): array
     {
         $affectations = $eleve->classe->classeMatieres()->where('statut', 'actif')->with('matiere')->get();
@@ -607,7 +613,11 @@ class ParentEspaceController extends Controller
                         ? (float) $notesMatiere->get($s->id)->valeur
                         : null,
                 ])->values(),
-                'moyenne' => $this->moyennes->moyenneMatiereEleve($eleve, $cm, $trimestre),
+                // Pas de moyenne trimestrielle ici : ce que l'élève a obtenu
+                // sur l'ensemble du trimestre reste réservé au bulletin
+                // officiel, publié une fois le conseil de classe tenu (cf.
+                // bulletin() ci-dessous) — l'écran "résultats" du parent ne
+                // montre que ce qui est acquis séquence par séquence.
                 'tendance' => $this->tendance(
                     $valeurCourante !== null ? (float) $valeurCourante : null,
                     $valeurPrecedente !== null ? (float) $valeurPrecedente : null,
@@ -615,18 +625,16 @@ class ParentEspaceController extends Controller
             ];
         })->values();
 
-        $general = $this->moyennes->moyenneGeneraleEleve($eleve, $trimestre);
         $moyenneCourante = $courante ? $this->moyennes->moyenneSequenceEleve($eleve, $courante) : null;
         $moyennePrecedente = $precedente ? $this->moyennes->moyenneSequenceEleve($eleve, $precedente) : null;
 
         return [
             'matieres' => $matieres,
-            'moyenne_generale' => $general['moyenne'],
             'tendance_generale' => $this->tendance($moyenneCourante, $moyennePrecedente),
         ];
     }
 
-    /** @return array{competences: Collection, moyenne_generale: ?float, tendance_generale: ?string} */
+    /** @return array{competences: Collection, tendance_generale: ?string} */
     private function notesParCompetenceSansClassement(Eleve $eleve, Trimestre $trimestre, Collection $sequences, ?Sequence $courante, ?Sequence $precedente): array
     {
         $affectations = $eleve->classe->classeCompetences()->where('statut', 'actif')->with('competence')->get();
@@ -662,7 +670,6 @@ class ParentEspaceController extends Controller
                             ] : null,
                         ];
                     })->values(),
-                    'moyenne' => null,
                     'tendance' => null,
                 ];
             }
@@ -682,18 +689,17 @@ class ParentEspaceController extends Controller
                     'libelle' => $s->libelle,
                     'total' => $resultat['totaux_sequences'][$s->id] ?? null,
                 ])->values(),
-                'moyenne' => $resultat['note'],
+                // Pas de note trimestrielle ici, même choix que côté
+                // secondaire : réservée au bulletin officiel publié.
                 'tendance' => $this->tendance($totalCourant, $totalPrecedent),
             ];
         })->values();
 
-        $general = $this->moyennesPrimaire->moyenneGeneraleEleve($eleve, $trimestre);
         $moyenneCourante = $courante ? $this->moyennesPrimaire->moyenneSequenceEleve($eleve, $courante) : null;
         $moyennePrecedente = $precedente ? $this->moyennesPrimaire->moyenneSequenceEleve($eleve, $precedente) : null;
 
         return [
             'competences' => $competences,
-            'moyenne_generale' => $general['moyenne'],
             'tendance_generale' => $this->tendance($moyenneCourante, $moyennePrecedente),
         ];
     }
@@ -702,6 +708,10 @@ class ParentEspaceController extends Controller
     public function bulletin(Request $request, int $eleveId): Response
     {
         $e = ParentAccess::assertEnfant($request->user(), $eleveId);
+
+        if (! ParentAccess::peutVoirResultats($request->user(), $e)) {
+            return ApiResponse::error("L'accès aux résultats de cet enfant a été désactivé par l'établissement.", 403);
+        }
 
         if (! $e->classe) {
             return ApiResponse::error("Cet élève n'est affecté à aucune classe.", 422);

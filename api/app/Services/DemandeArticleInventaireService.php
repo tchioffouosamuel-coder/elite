@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\DemandeArticleInventaire;
 use App\Models\Personnel;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Http\UploadedFile;
 use RuntimeException;
 
 /**
@@ -30,12 +31,18 @@ class DemandeArticleInventaireService extends BaseService
     }
 
     /** @param array{nom: string, categorie: string, quantite: int, etat?: ?string, localisation?: ?string, notes?: ?string} $donnees */
-    public function soumettre(Personnel $personnel, array $donnees): DemandeArticleInventaire
+    public function soumettre(Personnel $personnel, array $donnees, ?UploadedFile $photo = null): DemandeArticleInventaire
     {
+        $photoPath = null;
+        if ($photo) {
+            $photoPath = $photo->store("demandes-articles/{$personnel->school_id}", 'public');
+        }
+
         $demande = DemandeArticleInventaire::create([
             'school_id' => $personnel->school_id,
             'personnel_id' => $personnel->id,
             'donnees' => $donnees,
+            'photo_path' => $photoPath,
             'statut' => 'en_attente',
         ]);
 

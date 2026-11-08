@@ -56,6 +56,10 @@ export interface Eleve {
   age: number | null;
   lieu_naissance: string | null;
   numero_acte_naissance: string | null;
+  ecole_precedente: string | null;
+  lieu_ecole_precedente: string | null;
+  moyenne_entree: number | null;
+  rang_entree: string | null;
   adresse: string | null;
   nationalite: string | null;
   refugie: "Oui" | "Non" | null;
@@ -105,6 +109,10 @@ export interface ElevePayload {
   date_naissance?: string | null;
   lieu_naissance?: string | null;
   numero_acte_naissance?: string | null;
+  ecole_precedente?: string | null;
+  lieu_ecole_precedente?: string | null;
+  moyenne_entree?: number | null;
+  rang_entree?: string | null;
   adresse?: string | null;
   refugie?: "Oui" | "Non" | null;
   deplace_interne?: "Oui" | "Non" | null;
@@ -578,7 +586,7 @@ export interface TuteurCompte {
   adresse: string | null;
   a_compte: boolean;
   acces_bloque: boolean;
-  enfants: { id: number; nom_complet: string }[];
+  enfants: { id: number; nom_complet: string; voir_resultats: boolean }[];
 }
 
 export interface TuteurModification {
@@ -629,6 +637,17 @@ export async function reinitialiserMotDePasseParent(
  */
 export async function detacherEnfantParent(tuteurId: number, eleveId: number): Promise<void> {
   await http.delete(`/tuteurs/${tuteurId}/enfants/${eleveId}`);
+}
+
+/** Active/désactive l'accès de ce parent aux résultats (notes et bulletins) d'un enfant précis, sans bloquer le reste du compte. */
+export async function basculerVisibiliteResultatsParent(
+  tuteurId: number,
+  eleveId: number,
+): Promise<boolean> {
+  const { data } = await http.post<ApiResponse<{ voir_resultats: boolean }>>(
+    `/tuteurs/${tuteurId}/enfants/${eleveId}/basculer-resultats`,
+  );
+  return data.data.voir_resultats;
 }
 
 export async function rattacherEnfantsParent(

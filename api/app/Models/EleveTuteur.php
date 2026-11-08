@@ -16,9 +16,9 @@ class EleveTuteur extends Model
 {
     protected $table = 'eleve_tuteur';
 
-    protected $fillable = ['eleve_id', 'tuteur_id', 'lien_parente', 'is_principal'];
+    protected $fillable = ['eleve_id', 'tuteur_id', 'lien_parente', 'is_principal', 'voir_resultats'];
 
-    protected $casts = ['is_principal' => 'boolean'];
+    protected $casts = ['is_principal' => 'boolean', 'voir_resultats' => 'boolean'];
 
     public function eleve(): BelongsTo
     {

@@ -72,6 +72,10 @@ interface EleveFormValues {
     date_naissance?: string
     lieu_naissance?: string
     numero_acte_naissance?: string
+    ecole_precedente?: string
+    lieu_ecole_precedente?: string
+    moyenne_entree?: number
+    rang_entree?: string
     adresse?: string
     refugie?: 'Oui' | 'Non' | ''
     deplace_interne?: 'Oui' | 'Non' | ''
@@ -408,6 +412,10 @@ export function EleveInscriptionPage() {
                 date_naissance: eleve.date_naissance ?? '',
                 lieu_naissance: eleve.lieu_naissance ?? '',
                 numero_acte_naissance: eleve.numero_acte_naissance ?? '',
+                ecole_precedente: eleve.ecole_precedente ?? '',
+                lieu_ecole_precedente: eleve.lieu_ecole_precedente ?? '',
+                moyenne_entree: eleve.moyenne_entree ?? undefined,
+                rang_entree: eleve.rang_entree ?? '',
                 adresse: eleve.adresse ?? '',
                 refugie: eleve.refugie ?? '',
                 deplace_interne: eleve.deplace_interne ?? '',
@@ -580,6 +588,10 @@ export function EleveInscriptionPage() {
             date_naissance: values.date_naissance,
             lieu_naissance: values.lieu_naissance,
             numero_acte_naissance: values.numero_acte_naissance,
+            ecole_precedente: values.ecole_precedente || undefined,
+            lieu_ecole_precedente: values.lieu_ecole_precedente || undefined,
+            moyenne_entree: values.moyenne_entree ?? undefined,
+            rang_entree: values.rang_entree || undefined,
             adresse: values.adresse,
             refugie: values.refugie || null,
             deplace_interne: values.deplace_interne || null,
@@ -834,6 +846,40 @@ export function EleveInscriptionPage() {
                                         {...register('numero_acte_naissance')}
                                         error={errors.numero_acte_naissance?.message}
                                     />
+                                    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                        <Input
+                                            label={t('eleves.inscription.ecole_precedente')}
+                                            placeholder={t('eleves.inscription.ecole_precedente_placeholder')}
+                                            {...register('ecole_precedente')}
+                                            error={errors.ecole_precedente?.message}
+                                        />
+                                        <Input
+                                            label={t('eleves.inscription.lieu_ecole_precedente')}
+                                            placeholder={t('eleves.inscription.lieu_ecole_precedente_placeholder')}
+                                            {...register('lieu_ecole_precedente')}
+                                            error={errors.lieu_ecole_precedente?.message}
+                                        />
+                                    </div>
+                                    {watch('ecole_precedente') && (
+                                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                                            <Input
+                                                label={t('eleves.inscription.moyenne_entree')}
+                                                type="number"
+                                                step="0.01"
+                                                min={0}
+                                                max={20}
+                                                placeholder={t('eleves.inscription.moyenne_entree_placeholder')}
+                                                {...register('moyenne_entree', { valueAsNumber: true })}
+                                                error={errors.moyenne_entree?.message}
+                                            />
+                                            <Input
+                                                label={t('eleves.inscription.rang_entree')}
+                                                placeholder={t('eleves.inscription.rang_entree_placeholder')}
+                                                {...register('rang_entree')}
+                                                error={errors.rang_entree?.message}
+                                            />
+                                        </div>
+                                    )}
                                     <ValeurSuggereeInput
                                         name="adresse"
                                         champApi="eleves.adresse"

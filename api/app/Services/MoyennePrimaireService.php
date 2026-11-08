@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Models\AbsenceTrimestre;
 use App\Models\Classe;
 use App\Models\ClasseCompetence;
 use App\Models\Eleve;
@@ -91,10 +92,15 @@ class MoyennePrimaireService extends BaseService
             $totauxSequences[$sequence->id] = round($total, 2);
         }
 
-        $nbSequences = max($sequences->count(), 1);
+        // Diviser par le nombre de séquences où l'élève a réellement été
+        // évalué sur cette compétence, pas par le nombre fixe de séquences
+        // du trimestre : sinon un élève qui n'a de notes que sur une
+        // séquence (ex. arrivé en cours d'année) voit son total divisé par 2
+        // ou 3 alors qu'une seule séquence compte (cf. retour client).
+        $nbSequencesEvaluees = max($notes->pluck('sequence_id')->unique()->count(), 1);
 
         return [
-            'note' => round(array_sum($totauxSequences) / $nbSequences, 2),
+            'note' => round(array_sum($totauxSequences) / $nbSequencesEvaluees, 2),
             'bareme' => $classeCompetence->bareme(),
             'totaux_sequences' => $totauxSequences,
             'volets' => $volets,
@@ -305,5 +311,42 @@ class MoyennePrimaireService extends BaseService
             ->count();
 
         return round($saisi / $attendu * 100, 1);
+    }
+
+    /**
+     * Palmarès du primaire/maternelle, même règle que le secondaire
+     * ({@see MoyenneService::palmares()}) : moyenne générale au-dessus du
+     * seuil `honour_roll` ET absences non justifiées sous
+     * `honour_attendance_max` — absent jusqu'ici pour ces écoles, qui
+     * n'avaient donc jamais de palmarès du tout (demande client).
+     *
+     * @return Collection<int, array{eleve: Eleve, moyenne: float, heures_non_justifiees: float}>
+     */
+    public function palmares(int $schoolId, Trimestre $trimestre, ?int $classeId = null, ?int $sousSystemeId = null): Collection
+    {
+        $seuilMoyenne = (float) Setting::get($schoolId, 'honour_roll', 14);
+        $seuilAbsences = (float) Setting::get($schoolId, 'honour_attendance_max', 20);
+
+        $eleves = Eleve::forSchool($schoolId)->where('statut', 'actif')->inscritAnneeActive()
+            ->when($classeId, fn ($q, $id) => $q->where('classe_id', $id))
+            ->when($sousSystemeId, fn ($q, $id) => $q->whereHas('classe', fn ($qq) => $qq->where('sous_systeme_id', $id)))
+            ->with('classe')
+            ->get();
+
+        return $eleves
+            ->map(function (Eleve $eleve) use ($trimestre) {
+                $absence = AbsenceTrimestre::where('eleve_id', $eleve->id)->where('trimestre_id', $trimestre->id)->first();
+
+                return [
+                    'eleve' => $eleve,
+                    'moyenne' => $this->moyenneGeneraleEleve($eleve, $trimestre)['moyenne'],
+                    'heures_non_justifiees' => $absence ? (float) $absence->heures_non_justifiees : 0.0,
+                ];
+            })
+            ->filter(fn ($row) => $row['moyenne'] !== null
+                && $row['moyenne'] >= $seuilMoyenne
+                && $row['heures_non_justifiees'] < $seuilAbsences)
+            ->sortByDesc('moyenne')
+            ->values();
     }
 }

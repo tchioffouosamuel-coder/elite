@@ -513,6 +513,23 @@ export function EleveDetailPage() {
             </div>
           </Card>
 
+          {eleve.ecole_precedente && (
+            <Card>
+              <h2 className="mb-4 text-sm font-bold uppercase tracking-wide text-navy-500">
+                {t('eleves.inscription.ecole_precedente')}
+              </h2>
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+                <Champ label={t('eleves.inscription.ecole_precedente')} valeur={eleve.ecole_precedente} />
+                <Champ label={t('eleves.inscription.lieu_ecole_precedente')} valeur={eleve.lieu_ecole_precedente} />
+                <Champ
+                  label={t('eleves.inscription.moyenne_entree')}
+                  valeur={eleve.moyenne_entree !== null ? String(eleve.moyenne_entree) : null}
+                />
+                <Champ label={t('eleves.inscription.rang_entree')} valeur={eleve.rang_entree} />
+              </div>
+            </Card>
+          )}
+
           <Card>
             <h2 className="mb-4 text-sm font-bold uppercase tracking-wide text-navy-500">{t('eleves.tuteur')}</h2>
             {eleve.tuteurs.length === 0 ? (

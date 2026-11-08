@@ -43,7 +43,20 @@ class MoyenneService extends BaseService
             return round((float) $notes->avg(), 2);
         }
 
-        $numSequences = (int) Setting::get($eleve->school_id, 'num_sequences', 2);
+        // Mode "zéro" : une séquence sans note compte pour 0, mais seulement
+        // si l'élève a bien été évalué sur cette séquence (une note dans au
+        // moins une matière) — sinon un élève arrivé en cours d'année (qui
+        // n'a jamais eu cours sur les séquences précédentes) se verrait
+        // imposer des zéros sur des séquences où il n'était pas encore
+        // inscrit, au lieu d'être simplement noté sur ce qu'il a réellement
+        // passé.
+        $sequencesEvaluees = Note::where('eleve_id', $eleve->id)
+            ->whereIn('sequence_id', $sequenceIds)
+            ->whereNotNull('valeur')
+            ->distinct('sequence_id')
+            ->count('sequence_id');
+
+        $numSequences = max($sequencesEvaluees, $notes->count(), 1);
 
         return round($notes->sum(fn ($v) => (float) $v) / $numSequences, 2);
     }
@@ -219,13 +232,14 @@ class MoyenneService extends BaseService
      *
      * @return Collection<int, array{eleve: Eleve, moyenne: float, heures_non_justifiees: float}>
      */
-    public function palmares(int $schoolId, Trimestre $trimestre, ?int $classeId = null): Collection
+    public function palmares(int $schoolId, Trimestre $trimestre, ?int $classeId = null, ?int $sousSystemeId = null): Collection
     {
         $seuilMoyenne = (float) Setting::get($schoolId, 'honour_roll', 14);
         $seuilAbsences = (float) Setting::get($schoolId, 'honour_attendance_max', 20);
 
         $eleves = Eleve::forSchool($schoolId)->where('statut', 'actif')->inscritAnneeActive()
             ->when($classeId, fn ($q, $id) => $q->where('classe_id', $id))
+            ->when($sousSystemeId, fn ($q, $id) => $q->whereHas('classe', fn ($qq) => $qq->where('sous_systeme_id', $id)))
             ->with('classe')
             ->get();
 

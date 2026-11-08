@@ -116,6 +116,7 @@ export interface DemandeArticleInventaire {
   statut: StatutDemandeArticle
   personnel: { id: number; nom_complet: string; matricule: string | null; fonction: string | null } | null
   donnees: { nom: string; categorie: CategorieArticle; quantite: number; etat?: EtatArticle | null; localisation?: string | null; notes?: string | null }
+  photo_url: string | null
   motif_rejet: string | null
   inventaire_article_id: number | null
   created_at: string

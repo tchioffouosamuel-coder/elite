@@ -10,6 +10,7 @@ use App\Models\Classe;
 use App\Models\School;
 use App\Models\Setting;
 use App\Models\Trimestre;
+use App\Services\MoyennePrimaireService;
 use App\Services\MoyenneService;
 use App\Support\Tenant;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -22,7 +23,10 @@ use Symfony\Component\HttpFoundation\Response;
 
 class ResultatController extends Controller
 {
-    public function __construct(private readonly MoyenneService $service) {}
+    public function __construct(
+        private readonly MoyenneService $service,
+        private readonly MoyennePrimaireService $servicePrimaire,
+    ) {}
 
     public function remplissage(Request $request, int $classeId): JsonResponse
     {
@@ -159,6 +163,7 @@ class ResultatController extends Controller
     private function palmaresRows(Request $request): array
     {
         $classeId = $request->integer('classe_id') ?: null;
+        $sousSystemeId = $request->integer('sous_systeme_id') ?: null;
         $schoolId = Tenant::schoolId();
 
         if ($classeId) {
@@ -168,7 +173,13 @@ class ResultatController extends Controller
 
         $trimestre = $this->resolveTrimestre($request, $schoolId);
 
-        return [$trimestre, $this->service->palmares($schoolId, $trimestre, $classeId), $schoolId];
+        // Le secondaire note par matière (MoyenneService) ; le primaire et la
+        // maternelle par compétence (MoyennePrimaireService) — jusqu'ici
+        // seul le secondaire avait un palmarès, celui des autres écoles
+        // revenait toujours vide (demande client).
+        $service = School::findOrFail($schoolId)->estSecondaire() ? $this->service : $this->servicePrimaire;
+
+        return [$trimestre, $service->palmares($schoolId, $trimestre, $classeId, $sousSystemeId), $schoolId];
     }
 
     /**

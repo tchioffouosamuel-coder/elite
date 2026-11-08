@@ -34,14 +34,14 @@ class GabaritRecuTicket
      * droite où le chef d'établissement signe et appose son cachet — demande
      * du 19/10/2026, le ticket précédent ne laissait de place qu'au cachet.
      */
-    private const FORMAT = [80, 240];
+    private const FORMAT = [80, 280];
 
     /**
      * Préfixe d'empreinte du cache de rendus : à incrémenter dès qu'une
      * modification du gabarit change le PDF sans changer le HTML (marges,
      * format, filigrane), pour que les tickets déjà en cache soient recomposés.
      */
-    private const EMPREINTE_VERSION = 'ticket-v2';
+    private const EMPREINTE_VERSION = 'ticket-v3';
 
     /** Largeur du filigrane : tient dans les 80 mm de haut du ticket couché. */
     private const FILIGRANE_LARGEUR = 55;
@@ -143,26 +143,26 @@ class GabaritRecuTicket
 
     private function styles(): string
     {
-        return 'body{font-family:dejavuserifcondensed,serif;font-size:2.7mm;color:#000;margin:0}'
+        return 'body{font-family:dejavuserifcondensed,serif;font-size:4.05mm;color:#000;margin:0}'
             .'table{border-collapse:collapse}'
-            .'.ecole{font-weight:bold;font-size:2.7mm;line-height:1.15;text-align:center}'
-            .'.sigle{font-weight:bold;font-size:4.5mm;text-align:center}'
-            .'.mention-ecole{font-size:2.2mm;font-style:italic;text-align:center;line-height:1.3}'
-            .'.titre{font-weight:bold;font-style:italic;font-size:3.4mm;line-height:1.2;text-decoration:underline;text-align:center}'
-            .'.cle{font-weight:bold;font-size:2.7mm;text-decoration:underline;text-align:center}'
-            .'.valeur{font-size:2.5mm;text-align:center;padding-bottom:1.8mm}'
+            .'.ecole{font-weight:bold;font-size:4.05mm;line-height:1.15;text-align:center}'
+            .'.sigle{font-weight:bold;font-size:6.75mm;text-align:center}'
+            .'.mention-ecole{font-size:3.3mm;font-style:italic;text-align:center;line-height:1.3}'
+            .'.titre{font-weight:bold;font-style:italic;font-size:5.1mm;line-height:1.2;text-decoration:underline;text-align:center}'
+            .'.cle{font-weight:bold;font-size:4.05mm;text-decoration:underline;text-align:center}'
+            .'.valeur{font-size:3.75mm;text-align:center;padding-bottom:1.8mm}'
             .'.montants{width:100%}'
-            .'.lib{font-weight:bold;font-size:2.8mm;text-decoration:underline;padding:0.7mm 2mm 0.7mm 0;vertical-align:top;white-space:nowrap}'
-            .'.val{font-weight:bold;font-size:3mm;width:40%;padding:0.7mm 0;vertical-align:top}'
-            .'.hist td{font-size:2.7mm;padding:0.4mm 1mm;border-bottom:0.2mm solid #000}'
-            .'.hist .t{font-size:2.9mm;border-bottom:none;padding-top:1.2mm}'
-            .'.pied{font-size:2.3mm;text-align:center}'
-            .'.signataire{font-weight:bold;font-size:2.6mm;text-align:center;line-height:1.2}'
-            .'.cachet-mention{font-size:2.2mm;font-style:italic;text-align:center;line-height:1.25;padding-bottom:0.8mm}'
+            .'.lib{font-weight:bold;font-size:4.2mm;text-decoration:underline;padding:0.7mm 2mm 0.7mm 0;vertical-align:top;white-space:nowrap}'
+            .'.val{font-weight:bold;font-size:4.5mm;width:40%;padding:0.7mm 0;vertical-align:top}'
+            .'.hist td{font-size:4.05mm;padding:0.4mm 1mm;border-bottom:0.2mm solid #000}'
+            .'.hist .t{font-size:4.35mm;border-bottom:none;padding-top:1.2mm}'
+            .'.pied{font-size:3.45mm;text-align:center}'
+            .'.signataire{font-weight:bold;font-size:3.9mm;text-align:center;line-height:1.2}'
+            .'.cachet-mention{font-size:3.3mm;font-style:italic;text-align:center;line-height:1.25;padding-bottom:0.8mm}'
             .'.cachet{border:0.2mm dashed #000;height:44mm}'
-            .'.annule{color:#ac3527;font-weight:bold;font-size:3.2mm;text-align:center;margin-top:1mm}'
-            .'.annule-par{color:#ac3527;font-size:2.2mm;text-align:center;margin-top:0.5mm}'
-            .'.enregistre{font-size:2.2mm;font-weight:normal;text-align:center}';
+            .'.annule{color:#ac3527;font-weight:bold;font-size:4.8mm;text-align:center;margin-top:1mm}'
+            .'.annule-par{color:#ac3527;font-size:3.3mm;text-align:center;margin-top:0.5mm}'
+            .'.enregistre{font-size:3.3mm;font-weight:normal;text-align:center}';
     }
 
     /** Bloc positionné en absolu : mPDF ignore marges et centrage d'un bloc placé dans une cellule. */

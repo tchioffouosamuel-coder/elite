@@ -94,6 +94,11 @@ export function MesArticlesInventairePage() {
                     {d.donnees.etat ? ` · ${LIBELLE_ETAT[d.donnees.etat]}` : null}
                     {d.donnees.localisation ? ` · ${d.donnees.localisation}` : null}
                   </p>
+                  {d.photo_url && (
+                    <a href={d.photo_url} target="_blank" rel="noreferrer" className="mt-1">
+                      <img src={d.photo_url} alt="" className="h-16 w-16 rounded-lg border border-navy-100 object-cover" />
+                    </a>
+                  )}
                   {d.statut === 'rejetee' && d.motif_rejet && (
                     <p className="text-xs text-red-600">Motif du rejet : {d.motif_rejet}</p>
                   )}
@@ -119,23 +124,36 @@ export function MesArticlesInventairePage() {
 
 function SignalerMaterielModal({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
   const [serverError, setServerError] = useState<string | null>(null)
+  const [photo, setPhoto] = useState<File | null>(null)
+  const [apercuPhoto, setApercuPhoto] = useState<string | null>(null)
   const {
     register,
     handleSubmit,
     formState: { isSubmitting, errors },
   } = useForm<DonneesArticleDemande>({ defaultValues: { categorie: 'autre' } })
 
+  const choisirPhoto = (fichier: File | null) => {
+    setPhoto(fichier)
+    setApercuPhoto((ancien) => {
+      if (ancien) URL.revokeObjectURL(ancien)
+      return fichier ? URL.createObjectURL(fichier) : null
+    })
+  }
+
   const onSubmit = async (values: DonneesArticleDemande) => {
     setServerError(null)
     try {
-      await soumettreDemandeArticle({
-        nom: values.nom,
-        categorie: values.categorie,
-        quantite: Number(values.quantite),
-        etat: values.etat || null,
-        localisation: values.localisation || null,
-        notes: values.notes || null,
-      })
+      await soumettreDemandeArticle(
+        {
+          nom: values.nom,
+          categorie: values.categorie,
+          quantite: Number(values.quantite),
+          etat: values.etat || null,
+          localisation: values.localisation || null,
+          notes: values.notes || null,
+        },
+        photo,
+      )
       succes("Demande transmise, en attente de validation par l'établissement.")
       onSaved()
     } catch (e) {
@@ -184,6 +202,20 @@ function SignalerMaterielModal({ onClose, onSaved }: { onClose: () => void; onSa
         <Input label="Localisation" placeholder="Ex. Infirmerie campus A" {...register('localisation')} />
 
         <Textarea label="Notes" placeholder="Facultatif" {...register('notes')} />
+
+        <div className="flex flex-col gap-2">
+          <label className="text-sm font-medium text-navy-700">Photo (facultatif)</label>
+          <input
+            type="file"
+            accept="image/*"
+            capture="environment"
+            onChange={(e) => choisirPhoto(e.target.files?.[0] ?? null)}
+            className="text-sm text-navy-600"
+          />
+          {apercuPhoto && (
+            <img src={apercuPhoto} alt="Aperçu" className="h-24 w-24 rounded-lg border border-navy-100 object-cover" />
+          )}
+        </div>
 
         {serverError && <p className="text-sm text-red-500">{serverError}</p>}
 

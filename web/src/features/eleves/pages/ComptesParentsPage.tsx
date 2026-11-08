@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { KeyRound, FileDown, Users2, Check, X, Ban, Trash2, UserX, RefreshCw, UserPlus, GitMerge, Pencil } from 'lucide-react'
-import { fetchTuteurs, creerCompteParent, fetchTuteursSansCompte, assurerComptesParentChunk, basculerAccesParent, supprimerCompteParent, supprimerTuteur, reinitialiserMotDePasseParent, rattacherEnfantsParent, detacherEnfantParent, modifierTuteur, fetchEleves, type TuteurCompte } from '@/features/eleves/api'
+import { KeyRound, FileDown, Users2, Check, X, Ban, Trash2, UserX, RefreshCw, UserPlus, GitMerge, Pencil, Eye, EyeOff } from 'lucide-react'
+import { fetchTuteurs, creerCompteParent, fetchTuteursSansCompte, assurerComptesParentChunk, basculerAccesParent, basculerVisibiliteResultatsParent, supprimerCompteParent, supprimerTuteur, reinitialiserMotDePasseParent, rattacherEnfantsParent, detacherEnfantParent, modifierTuteur, fetchEleves, type TuteurCompte } from '@/features/eleves/api'
 import { useAuthStore } from '@/shared/store/authStore'
 import { ouvrirDocument } from '@/shared/lib/download'
 import { PageHeader } from '@/shared/ui/PageHeader'
@@ -102,7 +102,22 @@ export function ComptesParentsPage() {
     }
   }
 
-  /** Enfants d'un parent, chacun retirable par qui peut modifier les liens. */
+  /** Active/désactive l'accès de ce parent aux résultats de cet enfant précis, sans toucher au reste du compte. */
+  const basculerResultats = async (tuteur: TuteurCompte, enfant: { id: number; nom_complet: string; voir_resultats: boolean }) => {
+    try {
+      const voirResultats = await basculerVisibiliteResultatsParent(tuteur.id, enfant.id)
+      invalider()
+      succes(
+        voirResultats
+          ? `${tuteur.nom_complet} voit à nouveau les résultats de ${enfant.nom_complet}.`
+          : `Résultats de ${enfant.nom_complet} masqués pour ${tuteur.nom_complet}.`,
+      )
+    } catch (err) {
+      erreur((err as ApiError).message)
+    }
+  }
+
+  /** Enfants d'un parent, chacun retirable et dont la visibilité des résultats est basculable par qui peut modifier les liens. */
   const listeEnfants = (tuteur: TuteurCompte) =>
     tuteur.enfants.length === 0 ? (
       <span className="text-navy-400">—</span>
@@ -112,16 +127,31 @@ export function ComptesParentsPage() {
           <span key={enfant.id} className="inline-flex items-center gap-1 rounded-full bg-navy-50 py-0.5 pl-2.5 pr-1 text-xs text-navy-700">
             {enfant.nom_complet}
             {peutModifierLiens && (
-              <button
-                type="button"
-                title={`Détacher ${enfant.nom_complet}`}
-                aria-label={`Détacher ${enfant.nom_complet}`}
-                disabled={retraitEnCours === `${tuteur.id}-${enfant.id}`}
-                onClick={() => detacherEnfant(tuteur, enfant)}
-                className="rounded-full p-0.5 text-navy-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
-              >
-                <X className="h-3 w-3" />
-              </button>
+              <>
+                <button
+                  type="button"
+                  title={
+                    enfant.voir_resultats
+                      ? `Masquer les résultats de ${enfant.nom_complet} à ce parent`
+                      : `Rétablir l'accès de ce parent aux résultats de ${enfant.nom_complet}`
+                  }
+                  aria-label={enfant.voir_resultats ? 'Masquer les résultats' : 'Rétablir les résultats'}
+                  onClick={() => basculerResultats(tuteur, enfant)}
+                  className={`rounded-full p-0.5 hover:bg-navy-100 ${enfant.voir_resultats ? 'text-navy-400' : 'text-amber-600'}`}
+                >
+                  {enfant.voir_resultats ? <Eye className="h-3 w-3" /> : <EyeOff className="h-3 w-3" />}
+                </button>
+                <button
+                  type="button"
+                  title={`Détacher ${enfant.nom_complet}`}
+                  aria-label={`Détacher ${enfant.nom_complet}`}
+                  disabled={retraitEnCours === `${tuteur.id}-${enfant.id}`}
+                  onClick={() => detacherEnfant(tuteur, enfant)}
+                  className="rounded-full p-0.5 text-navy-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </>
             )}
           </span>
         ))}

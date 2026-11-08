@@ -9,6 +9,27 @@ export async function fetchMaBibliotheque(): Promise<DocumentBibliothequeLecture
   return data.data
 }
 
+// ---------------------------------------------------------------- Ma paie
+
+export interface MonBulletinPaie {
+  id: number
+  numero: string | null
+  periode_libelle: string
+  annee: number
+  mois: number
+  salaire_brut: number
+  total_deductions: number
+  net_a_payer: number
+  statut: 'valide' | 'paye'
+  date_paiement: string | null
+}
+
+/** Mes bulletins de paie arrêtés (validés/payés) — jamais un brouillon, dont les montants peuvent encore changer. */
+export async function fetchMesBulletinsPaie(): Promise<MonBulletinPaie[]> {
+  const { data } = await http.get<ApiResponse<MonBulletinPaie[]>>('/mon-espace/paie')
+  return data.data
+}
+
 export interface MonAvance {
   id: number
   montant: number
@@ -100,6 +121,7 @@ export interface DonneesArticleDemande {
 export interface MaDemandeArticle {
   id: number
   donnees: DonneesArticleDemande
+  photo_url: string | null
   statut: StatutDemandeArticle
   motif_rejet: string | null
   inventaire_article_id: number | null
@@ -112,7 +134,16 @@ export async function fetchMesDemandesArticles(): Promise<MaDemandeArticle[]> {
   return data.data
 }
 
-export async function soumettreDemandeArticle(payload: DonneesArticleDemande): Promise<MaDemandeArticle> {
-  const { data } = await http.post<ApiResponse<MaDemandeArticle>>('/mon-espace/inventaire/demandes', payload)
+/** `photo` est facultative : une photo du matériel/besoin signalé, à l'appui de la demande. */
+export async function soumettreDemandeArticle(payload: DonneesArticleDemande, photo?: File | null): Promise<MaDemandeArticle> {
+  const formData = new FormData()
+  Object.entries(payload).forEach(([cle, valeur]) => {
+    if (valeur !== null && valeur !== undefined) formData.append(cle, String(valeur))
+  })
+  if (photo) formData.append('photo', photo)
+
+  const { data } = await http.post<ApiResponse<MaDemandeArticle>>('/mon-espace/inventaire/demandes', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  })
   return data.data
 }

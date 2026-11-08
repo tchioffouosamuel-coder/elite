@@ -45,6 +45,9 @@ class Eleve extends Model
         'allergies',
         'redoublant',
         'ecole_precedente',
+        'lieu_ecole_precedente',
+        'moyenne_entree',
+        'rang_entree',
         'statut',
         'alerte_absence_declenchee_le',
     ];
@@ -235,7 +238,7 @@ class Eleve extends Model
     public function tuteurs(): BelongsToMany
     {
         return $this->belongsToMany(Tuteur::class, 'eleve_tuteur')
-            ->withPivot(['lien_parente', 'is_principal'])
+            ->withPivot(['lien_parente', 'is_principal', 'voir_resultats'])
             ->withTimestamps();
     }
 

@@ -54,7 +54,11 @@ class TuteurController extends Controller
             'adresse' => $t->adresse,
             'a_compte' => $t->user_id !== null,
             'acces_bloque' => $t->user?->is_active === false,
-            'enfants' => $t->eleves->map(fn($e) => ['id' => $e->id, 'nom_complet' => $e->nom_complet])->values(),
+            'enfants' => $t->eleves->map(fn($e) => [
+                'id' => $e->id,
+                'nom_complet' => $e->nom_complet,
+                'voir_resultats' => (bool) $e->pivot->voir_resultats,
+            ])->values(),
         ]);
 
         return ApiResponse::paginated($tuteurs);
@@ -412,6 +416,32 @@ class TuteurController extends Controller
         });
 
         return ApiResponse::success(null, 'Enfant détaché de ce parent.');
+    }
+
+    /**
+     * Active/désactive l'accès de ce parent aux résultats (notes et
+     * bulletins) d'un enfant précis — contrairement à {@see basculerAcces()}
+     * qui bloque tout le compte, ce bascule ne porte que sur ce lien
+     * eleve_tuteur : le reste du portail (finance, vie scolaire...) reste
+     * accessible. Cf. {@see \App\Support\ParentAccess::peutVoirResultats()}
+     * pour l'application côté lecture.
+     */
+    public function basculerVisibiliteResultats(Request $request, int $id, int $eleveId): JsonResponse
+    {
+        $tuteur = Tuteur::forSchool(Tenant::schoolIds())->findOrFail($id);
+        $eleve = Eleve::forSchool(Tenant::schoolIds())->dansPerimetre($request->user())->findOrFail($eleveId);
+
+        $lien = EleveTuteur::where('tuteur_id', $tuteur->id)->where('eleve_id', $eleve->id)->first();
+        if (! $lien) {
+            return ApiResponse::error("Cet enfant n'est pas rattaché à ce parent.", 422);
+        }
+
+        $lien->update(['voir_resultats' => ! $lien->voir_resultats]);
+
+        return ApiResponse::success(
+            ['voir_resultats' => $lien->voir_resultats],
+            $lien->voir_resultats ? 'Accès aux résultats rétabli.' : 'Accès aux résultats désactivé pour ce parent.',
+        );
     }
 
     public function supprimerCompteParent(int $id): JsonResponse

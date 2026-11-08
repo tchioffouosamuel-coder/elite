@@ -155,6 +155,14 @@ const navGroups = [
         estPersonnel: true,
       },
       {
+        to: '/ma-paie',
+        label: 'nav.maPaie',
+        icon: Wallet,
+        // Mêmes garde-fous que « Mes avances » : aucun privilège requis,
+        // l'écran ne montre que les bulletins arrêtés du compte connecté.
+        estPersonnel: true,
+      },
+      {
         to: '/ma-bibliotheque',
         label: 'nav.maBibliotheque',
         icon: Library,

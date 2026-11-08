@@ -22,6 +22,7 @@ class DemandeArticleInventaire extends Model
         'school_id',
         'personnel_id',
         'donnees',
+        'photo_path',
         'statut',
         'motif_rejet',
         'inventaire_article_id',

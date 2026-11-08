@@ -30,7 +30,7 @@ class Tuteur extends Model
     public function eleves(): BelongsToMany
     {
         return $this->belongsToMany(Eleve::class, 'eleve_tuteur')
-            ->withPivot(['lien_parente', 'is_principal'])
+            ->withPivot(['lien_parente', 'is_principal', 'voir_resultats'])
             ->withTimestamps();
     }
 

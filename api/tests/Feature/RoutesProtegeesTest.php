@@ -132,6 +132,11 @@ class RoutesProtegeesTest extends TestCase
         // compte connecté (cf. PersonnelEspaceController::moi).
         'api.v1.mon-espace.inventaire.demandes.index',
         'api.v1.mon-espace.inventaire.demandes.store',
+        // Ses propres bulletins de paie arrêtés : bornés à la fiche du
+        // compte connecté (cf. PersonnelEspaceController::moi) — derrière
+        // `finance.paie`, l'écran serait fermé à l'employé qu'il concerne.
+        'api.v1.mon-espace.paie.index',
+        'api.v1.mon-espace.paie.pdf',
 
         // Portail parent : gardé par le rôle `role:parent` (pas un privilège
         // `X.view`) et borné aux seuls enfants du compte par ParentAccess.

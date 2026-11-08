@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\AvanceSalaire;
 use App\Models\BibliothequeDocument;
 use App\Models\BudgetPersonnel;
+use App\Models\BulletinPaie;
 use App\Models\DemandeArticleInventaire;
 use App\Models\DemandeAvanceSalaire;
 use App\Models\Personnel;
@@ -17,6 +18,7 @@ use App\Services\DemandeArticleInventaireService;
 use App\Services\DemandeAvanceSalaireService;
 use App\Support\Perimetre;
 use App\Support\Pdf\BudgetPersonnelBilanGenerator;
+use App\Support\Pdf\BulletinPaieGenerator;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use RuntimeException;
@@ -150,6 +152,7 @@ class PersonnelEspaceController extends Controller
         return ApiResponse::success($demandes->map(fn (DemandeArticleInventaire $d) => [
             'id' => $d->id,
             'donnees' => $d->donnees,
+            'photo_url' => $d->photo_path ? asset('storage/'.$d->photo_path) : null,
             'statut' => $d->statut,
             'motif_rejet' => $d->motif_rejet,
             'inventaire_article_id' => $d->inventaire_article_id,
@@ -169,9 +172,12 @@ class PersonnelEspaceController extends Controller
             'etat' => ['nullable', 'in:bon,moyen,mauvais,hors_service'],
             'localisation' => ['nullable', 'string', 'max:150'],
             'notes' => ['nullable', 'string', 'max:255'],
+            'photo' => ['nullable', 'file', 'image', 'max:5120'],
         ]);
+        $photo = $request->file('photo');
+        unset($data['photo']);
 
-        $demande = $this->demandesArticles->soumettre($personnel, $data);
+        $demande = $this->demandesArticles->soumettre($personnel, $data, $photo);
 
         return ApiResponse::created($demande, "Demande transmise, en attente de validation par l'établissement.");
     }
@@ -233,6 +239,54 @@ class PersonnelEspaceController extends Controller
         $personnel = $this->moi($request);
 
         return BudgetPersonnel::where('personnel_id', $personnel->id)->with('personnel', 'school')->findOrFail($id);
+    }
+
+    /**
+     * Mes bulletins de paie, les plus récents en tête — seulement les
+     * bulletins arrêtés (validés ou payés) : un brouillon n'est pas encore
+     * un engagement, ses montants peuvent encore changer avant d'être
+     * montrés à l'agent (demande client : « staff should be able to see
+     * their monthly pay according to defined details »).
+     */
+    public function mesBulletinsPaie(Request $request): JsonResponse
+    {
+        $personnel = $this->moi($request);
+
+        $bulletins = BulletinPaie::where('personnel_id', $personnel->id)
+            ->arretes()
+            ->orderByDesc('annee')->orderByDesc('mois')
+            ->get();
+
+        return ApiResponse::success($bulletins->map(fn (BulletinPaie $b) => [
+            'id' => $b->id,
+            'numero' => $b->numero,
+            'periode_libelle' => $b->periode_libelle,
+            'annee' => $b->annee,
+            'mois' => $b->mois,
+            'salaire_brut' => $b->salaire_brut,
+            'total_deductions' => $b->total_deductions,
+            'net_a_payer' => $b->net_a_payer,
+            'statut' => $b->statut,
+            'date_paiement' => $b->date_paiement?->format('Y-m-d'),
+        ])->values());
+    }
+
+    /** PDF de mon propre bulletin de paie — jamais celui d'un collègue, même avec l'id en main. */
+    public function bulletinPaiePdf(Request $request, int $id): Response
+    {
+        $personnel = $this->moi($request);
+
+        $bulletin = BulletinPaie::where('personnel_id', $personnel->id)
+            ->arretes()
+            ->with('lignes')
+            ->findOrFail($id);
+
+        $pdf = (new BulletinPaieGenerator)->build($bulletin);
+
+        return response($pdf, 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'inline; filename="bulletin-paie-'.$bulletin->numero.'.pdf"',
+        ]);
     }
 
     private function moi(Request $request): Personnel

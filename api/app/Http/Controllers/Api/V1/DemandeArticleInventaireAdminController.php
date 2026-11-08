@@ -66,6 +66,7 @@ class DemandeArticleInventaireAdminController extends Controller
                 'fonction' => $d->personnel->fonction,
             ] : null,
             'donnees' => $d->donnees,
+            'photo_url' => $d->photo_path ? asset('storage/'.$d->photo_path) : null,
             'motif_rejet' => $d->motif_rejet,
             'inventaire_article_id' => $d->inventaire_article_id,
             'created_at' => $d->created_at->format('Y-m-d H:i'),

@@ -1019,9 +1019,7 @@ function NotesCard({ eleveId }: { eleveId: number }) {
         <div className="flex flex-col gap-3">
           {data && (
             <div className="flex items-center justify-between rounded-lg bg-navy-50 px-3 py-2">
-              <span className="text-sm font-semibold text-navy-700">
-                {t('parentNotes.moyenne_generale')} : {data.moyenne_generale ?? '—'}
-              </span>
+              <span className="text-sm font-semibold text-navy-700">{t('parentNotes.tendance_generale_label')}</span>
               <TendanceBadge tendance={data.tendance_generale} />
             </div>
           )}
@@ -1031,11 +1029,21 @@ function NotesCard({ eleveId }: { eleveId: number }) {
           ) : (
             <div className="flex flex-col divide-y divide-navy-50">
               {lignes.map((ligne) => (
-                <div key={ligne.matiere_id ?? ligne.competence_id} className="flex items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0">
-                  <span className="text-sm font-medium text-navy-700">{ligne.matiere ?? ligne.competence}</span>
-                  <div className="flex items-center gap-3">
-                    <span className="text-sm text-navy-500">{ligne.moyenne ?? '—'}</span>
+                <div key={ligne.matiere_id ?? ligne.competence_id} className="flex flex-col gap-1.5 py-2.5 first:pt-0 last:pb-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-sm font-medium text-navy-700">{ligne.matiere ?? ligne.competence}</span>
                     <TendanceBadge tendance={ligne.tendance} />
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {ligne.notes.map((n) => (
+                      <span
+                        key={n.sequence_id}
+                        className="rounded-md bg-navy-50 px-2 py-0.5 text-xs text-navy-500"
+                        title={n.libelle}
+                      >
+                        {n.libelle} : {n.appreciation ? (n.appreciation.emoji ?? n.appreciation.label_fr) : (n.valeur ?? n.total ?? '—')}
+                      </span>
+                    ))}
                   </div>
                 </div>
               ))}
