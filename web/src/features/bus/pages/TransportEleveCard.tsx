@@ -119,17 +119,19 @@ export function TransportEleveCard({
             <p className="text-xs font-semibold uppercase tracking-wide text-navy-400">{t('bus.option_trajet')}</p>
             <p className="text-sm font-semibold text-navy-800">{t(`bus.${bus.option_trajet}`)}</p>
           </div>
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-wide text-navy-400">{t('bus.tarif_mensuel')}</p>
-            <p className="text-lg font-bold tabular-nums text-navy-900">
-              {bus.tarif_mensuel != null ? francs(bus.tarif_net) : '—'}
-            </p>
-            {bus.remise > 0 && bus.tarif_mensuel != null && (
-              <p className="text-xs text-navy-400">
-                {francs(bus.tarif_mensuel)} − {francs(bus.remise)} ({t('bus.remise_mensuelle').toLowerCase()})
+          {can('bus.view') && (
+            <div>
+              <p className="text-xs font-semibold uppercase tracking-wide text-navy-400">{t('bus.tarif_mensuel')}</p>
+              <p className="text-lg font-bold tabular-nums text-navy-900">
+                {bus.tarif_mensuel != null ? francs(bus.tarif_net) : '—'}
               </p>
-            )}
-          </div>
+              {bus.remise > 0 && bus.tarif_mensuel != null && (
+                <p className="text-xs text-navy-400">
+                  {francs(bus.tarif_mensuel)} − {francs(bus.remise)} ({t('bus.remise_mensuelle').toLowerCase()})
+                </p>
+              )}
+            </div>
+          )}
         </div>
       )}
     </Card>

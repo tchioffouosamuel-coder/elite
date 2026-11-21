@@ -34,25 +34,46 @@ export function SaisieSequencesPanel({ trimestres }: { trimestres: Trimestre[] }
   return (
     <section className="border-y border-navy-100 py-3">
       <h2 className="mb-3 text-sm font-semibold text-navy-800">{t('notes.ouverture_saisie')}</h2>
-      <div className="flex flex-wrap gap-x-6 gap-y-3">
+      {/*
+        Les séquences descendent en escalier, dans l'ordre de l'année : la
+        marche dit l'ordre mieux qu'une rangée à plat, où rien ne distingue
+        la 1re de la 6e — même lecture que la grille d'emploi du temps, dont
+        les heures descendent au fil de la journée.
+
+        Le retrait est en `clamp(..., vw, ...)` : six marches tiennent dans
+        la largeur d'un téléphone sans jamais déborder (cf.
+        tests/sequences-notes.mjs, qui vérifie l'absence de scroll
+        horizontal à 390 px).
+      */}
+      <ol className="flex flex-col gap-1.5">
         {sequences.map((sequence, index) => (
-          <label key={sequence.id} className="flex items-center gap-2 text-sm" title={sequence.trimestre}>
-            <input
-              type="checkbox"
-              role="switch"
-              aria-label={t('notes.sequence_numero', { numero: index + 1 })}
-              checked={sequence.saisie_ouverte}
-              disabled={mutation.isPending}
-              onChange={(e) => mutation.mutate({ id: sequence.id, ouverte: e.target.checked })}
-              className="h-4 w-4 accent-green-600"
-            />
-            {sequence.saisie_ouverte ? <LockKeyholeOpen className="h-4 w-4 text-green-600" />
-              : <LockKeyhole className="h-4 w-4 text-red-500" />}
-            <span>{t('notes.sequence_numero', { numero: index + 1 })}</span>
-            <span className="text-xs text-navy-500">{t(sequence.saisie_ouverte ? 'notes.ouverte' : 'notes.fermee')}</span>
-          </label>
+          <li
+            key={sequence.id}
+            style={{ marginInlineStart: `calc(${index} * clamp(0.375rem, 2vw, 1.5rem))` }}
+          >
+            <label
+              className="inline-flex items-center gap-2 rounded-lg border border-navy-100 bg-white px-2.5 py-1.5 text-sm shadow-soft"
+              title={sequence.trimestre}
+            >
+              <input
+                type="checkbox"
+                role="switch"
+                aria-label={t('notes.sequence_numero', { numero: index + 1 })}
+                checked={sequence.saisie_ouverte}
+                disabled={mutation.isPending}
+                onChange={(e) => mutation.mutate({ id: sequence.id, ouverte: e.target.checked })}
+                className="h-4 w-4 accent-green-600"
+              />
+              {sequence.saisie_ouverte ? <LockKeyholeOpen className="h-4 w-4 flex-none text-green-600" />
+                : <LockKeyhole className="h-4 w-4 flex-none text-red-500" />}
+              <span className="whitespace-nowrap">{t('notes.sequence_numero', { numero: index + 1 })}</span>
+              <span className="whitespace-nowrap text-xs text-navy-500">
+                {t(sequence.saisie_ouverte ? 'notes.ouverte' : 'notes.fermee')}
+              </span>
+            </label>
+          </li>
         ))}
-      </div>
+      </ol>
     </section>
   )
 }

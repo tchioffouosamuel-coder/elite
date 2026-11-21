@@ -4,6 +4,7 @@ namespace App\Support\Pdf;
 
 use App\Models\Appreciation;
 use App\Services\VisaComposeService;
+use App\Support\LangueDocument;
 use App\Support\Pdf\Concerns\RenduDocument;
 use Mpdf\Output\Destination;
 
@@ -58,6 +59,8 @@ class BulletinPrimaireGenerator
 
     public function build(array $donnees): string
     {
+        $this->anglaisDAbord = LangueDocument::anglaisDAbord($donnees['classe']);
+
         $mpdf = MpdfFactory::make([
             'orientation' => 'P',
             'margin_top' => 6,
@@ -153,9 +156,11 @@ class BulletinPrimaireGenerator
         $ordinal = $this->ordinalTrimestre((int) ($donnees['trimestre']->ordre ?? 1));
 
         return '<table class="no-border" style="margin:0 0 1mm 0;"><tr><td style="border:none;line-height:1.2;text-align:center;">'
-            .'<span class="titre">Bulletin de notes du '.$ordinal['fr'].' Trimestre</span><br>'
-            .'<span class="titre-en">'.$ordinal['en'].' Term Report Card</span><br>'
-            .'<span style="font-size:2.6mm;">Année scolaire <span style="color:'.self::ACCENT.';">/ Academic year</span> : <b>'
+            .$this->biTitre(
+                'Bulletin de notes du '.$ordinal['fr'].' Trimestre',
+                $ordinal['en'].' Term Report Card',
+            ).'<br>'
+            .'<span style="font-size:2.6mm;">'.$this->bi('Année scolaire', 'Academic year').' : <b>'
             .$this->e($donnees['annee']?->libelle ?? '—').'</b></span>'
             .'</td></tr></table>';
     }
@@ -202,7 +207,7 @@ class BulletinPrimaireGenerator
 
         return '<table class="no-border" style="font-size:2.6mm;margin-bottom:1mm;">'
             .'<tr><td class="left bandeau" colspan="2">'
-            .'<span style="color:#fff;">Nom de l\'élève <span style="color:'.self::ACCENT.';">/ Student\'s name</span> :</span> '
+            .'<span style="color:#fff;">'.$this->bi("Nom de l'élève", "Student's name").' :</span> '
             .'<b style="color:#fff;text-transform:uppercase;">'.$this->e($eleve->nom_complet).'</b></td></tr>'
             .'<tr><td class="left" style="width:12%;vertical-align:top;">'.$cellulePhoto.'</td>'
             .'<td class="left">'
@@ -213,7 +218,8 @@ class BulletinPrimaireGenerator
             .'</tr><tr>'
             .$this->champ('Classe', 'Class', $classe->nom)
             .$this->champ('Matricule', 'ID', $eleve->matricule)
-            .$this->champ('Statut', 'Status', $eleve->redoublant ? 'Redoublant(e)' : 'Passant(e)')
+            .$this->champ('Statut', 'Status',
+                $eleve->redoublant ? $this->valeur('Redoublant(e)', 'Repeating') : $this->valeur('Passant(e)', 'Promoted'))
             .'</tr><tr>'
             // La maternelle ne range pas ses classes par degré : afficher un
             // « Niveau : — » y annoncerait un champ qui n'existe pas pour elle.
@@ -233,7 +239,7 @@ class BulletinPrimaireGenerator
     private function champ(string $fr, string $en, ?string $valeur): string
     {
         return '<td class="left" style="border:none;padding:0.5mm;width:33%;">'
-            .'<span>'.$this->e($fr).' <span style="color:'.self::ACCENT.';">/ '.$this->e($en).'</span> : </span>'
+            .'<span>'.$this->bi($fr, $en).' : </span>'
             .'<span class="value">'.$this->e($valeur ?: '—').'</span></td>';
     }
 
@@ -268,13 +274,15 @@ class BulletinPrimaireGenerator
         $wNiveau = max((int) round((100 - $wComp - $wEval) / max($appreciations->count(), 1)), 6);
 
         $entete = '<tr>'
-            .'<th class="left" style="width:'.$wComp.'%;">Activités<br><span style="color:'.self::VIOLET.';">Activities</span></th>'
-            .'<th style="width:'.$wEval.'%;">Évaluation<br><span style="color:'.self::VIOLET.';">Assessment</span></th>';
+            .'<th class="left" style="width:'.$wComp.'%;">'.$this->biEmpile('Activités', 'Activities', self::VIOLET).'</th>'
+            .'<th style="width:'.$wEval.'%;">'.$this->biEmpile('Évaluation', 'Assessment', self::VIOLET).'</th>';
 
         foreach ($appreciations as $appreciation) {
             $entete .= '<th style="width:'.$wNiveau.'%;">'
                 .($appreciation->emoji ? '<span style="font-family:symbola;font-size:5mm;">'.$this->e(Appreciation::nettoyerEmoji($appreciation->emoji)).'</span><br>' : '')
-                .'<span style="font-size:2.1mm;">'.$this->e($appreciation->label_fr).'</span></th>';
+                .'<span style="font-size:2.1mm;">'
+                .$this->e($this->valeur($appreciation->label_fr, $appreciation->label_en ?: $appreciation->label_fr))
+                .'</span></th>';
         }
 
         $entete .= '</tr>';
@@ -289,20 +297,20 @@ class BulletinPrimaireGenerator
 
                 if ($index === 0) {
                     $corps .= '<td class="left matiere-cell" rowspan="'.$nbVolets.'">'
-                        .'<span class="matiere">'.$this->e($ligne['matiere']).'</span>'
+                        .'<span class="matiere">'.$this->e($this->langues($ligne['matiere'], $ligne['matiere_en'] ?: $ligne['matiere'])[0]).'</span>'
                         .($ligne['matiere_en']
-                            ? '<br><span style="font-size:2.6mm;color:'.self::ARDOISE.';">'.$this->e($ligne['matiere_en']).'</span>'
+                            ? '<br><span style="font-size:2.6mm;color:'.self::ARDOISE.';">'
+                                .$this->e($this->langues($ligne['matiere'], $ligne['matiere_en'])[1]).'</span>'
                             : '')
                         .(! empty($ligne['observation'])
-                            ? '<br><span style="font-size:2.3mm;color:'.self::ARDOISE.';">Observation : '
+                            ? '<br><span style="font-size:2.3mm;color:'.self::ARDOISE.';">'.$this->valeur('Observation', 'Remark').' : '
                                 .$this->e($ligne['observation']).'</span>'
                             : '')
                         .$this->appreciationsSequence($ligne)
                         .'</td>';
                 }
 
-                $corps .= '<td class="volet left">'.$this->e($volet['libelle'])
-                    .' <span style="color:'.self::ARDOISE.';">/ '.$this->e($volet['libelle_en']).'</span></td>';
+                $corps .= '<td class="volet left">'.$this->bi($volet['libelle'], $volet['libelle_en'], self::ARDOISE).'</td>';
 
                 $atteinte = $volet['appreciation']['id'] ?? null;
 
@@ -323,24 +331,27 @@ class BulletinPrimaireGenerator
     /** Pied de la maternelle : la légende des niveaux, puis les signatures. */
     private function piedMaternelle(array $bulletin, array $donnees): string
     {
-        $legende = '<div class="codes-titre">Codes d\'appréciation <span style="color:'.self::ACCENT.';">/ Assessment codes</span></div>';
+        $legende = '<div class="codes-titre">'.$this->bi("Codes d'appréciation", 'Assessment codes').'</div>';
 
         foreach (collect($donnees['appreciations'] ?? []) as $appreciation) {
             $legende .= '<div class="codes-l">'
                 .'<span style="color:'.$this->e($appreciation->couleur).';">■</span> '
                 .($appreciation->emoji ? '<span style="font-family:symbola;">'.$this->e(Appreciation::nettoyerEmoji($appreciation->emoji)).'</span> ' : '')
-                .'<b>'.$this->e($appreciation->label_fr).'</b>'
-                .($appreciation->label_en ? ' <span style="color:'.self::ACCENT.';">/ '.$this->e($appreciation->label_en).'</span>' : '')
+                .($appreciation->label_en
+                    ? '<b>'.$this->e($this->langues($appreciation->label_fr, $appreciation->label_en)[0]).'</b>'
+                        .' <span style="color:'.self::ACCENT.';">/ '
+                        .$this->e($this->langues($appreciation->label_fr, $appreciation->label_en)[1]).'</span>'
+                    : '<b>'.$this->e($appreciation->label_fr).'</b>')
                 .'</div>';
         }
 
-        $absences = '<table class="pied-bloc"><tr><th colspan="2">Assiduité <span style="color:'.self::VIOLET.';">/ Attendance</span></th></tr>'
-            .'<tr><td class="left">Jours justifiés <span style="color:'.self::ACCENT.';">/ Justified</span></td><td>'.(int) ($bulletin['jours_justifies'] ?? 0).'</td></tr>'
-            .'<tr><td class="left">Jours non justifiés <span style="color:'.self::ACCENT.';">/ Unjustified</span></td><td>'.(int) ($bulletin['jours_non_justifies'] ?? 0).'</td></tr>'
+        $absences = '<table class="pied-bloc"><tr><th colspan="2">'.$this->bi('Assiduité', 'Attendance', self::VIOLET).'</th></tr>'
+            .'<tr><td class="left">'.$this->bi('Jours justifiés', 'Justified').'</td><td>'.(int) ($bulletin['jours_justifies'] ?? 0).'</td></tr>'
+            .'<tr><td class="left">'.$this->bi('Jours non justifiés', 'Unjustified').'</td><td>'.(int) ($bulletin['jours_non_justifies'] ?? 0).'</td></tr>'
             .'</table>';
 
         $signatures = '<table class="pied-bloc">'
-            .'<tr><td class="sign-lbl">L\'Enseignant<br><span style="color:'.self::ACCENT.';">Class teacher</span></td>'
+            .'<tr><td class="sign-lbl">'.$this->biEmpile("L'Enseignant", 'Class teacher', self::ACCENT).'</td>'
             .'<td class="sign-lbl">Parent</td></tr>'
             .'<tr><td class="zone">&nbsp;</td><td class="zone">&nbsp;</td></tr></table>';
 
@@ -369,10 +380,10 @@ class BulletinPrimaireGenerator
 
         $parties = [];
         if ($seq1 !== null) {
-            $parties[] = 'Séq.1: '.$this->e($seq1);
+            $parties[] = $this->valeur('Séq.1', 'Seq.1').': '.$this->e($seq1);
         }
         if ($seq2 !== null) {
-            $parties[] = 'Séq.2: '.$this->e($seq2);
+            $parties[] = $this->valeur('Séq.2', 'Seq.2').': '.$this->e($seq2);
         }
 
         return '<br><span style="font-size:2.1mm;color:'.self::ARDOISE.';">'.implode(' / ', $parties).'</span>';
@@ -398,17 +409,18 @@ class BulletinPrimaireGenerator
         $wObs = max(100 - $wComp - $wEval - ($wSeqNote + $wSeqTotal) * $nb - $wTrim - $wAppr, 15);
 
         $entete = '<tr>'
-            .'<th class="left" rowspan="2" style="width:'.$wComp.'%;">Matières<br><span style="color:'.self::VIOLET.';">Subjects</span></th>'
-            .'<th rowspan="2" style="width:'.$wEval.'%;">Évaluation<br><span style="color:'.self::VIOLET.';">Assessment</span></th>';
+            .'<th class="left" rowspan="2" style="width:'.$wComp.'%;">'.$this->biEmpile('Matières', 'Subjects', self::VIOLET).'</th>'
+            .'<th rowspan="2" style="width:'.$wEval.'%;">'.$this->biEmpile('Évaluation', 'Assessment', self::VIOLET).'</th>';
         foreach ($sequences as $sequence) {
             $entete .= '<th colspan="2">'.$this->e($this->abregerSequence($sequence->libelle)).'</th>';
         }
-        $entete .= '<th rowspan="2" style="width:'.$wTrim.'%;">Trim.<br><span style="color:'.self::VIOLET.';">Term</span></th>'
-            .'<th rowspan="2" style="width:'.$wAppr.'%;">Appr.<br><span style="color:'.self::VIOLET.';">Rem.</span></th>'
-            .'<th rowspan="2" style="width:'.$wObs.'%;">Observations<br><span style="color:'.self::VIOLET.';">Remarks</span></th>'
+        $entete .= '<th rowspan="2" style="width:'.$wTrim.'%;">'.$this->biEmpile('Trim.', 'Term', self::VIOLET).'</th>'
+            .'<th rowspan="2" style="width:'.$wAppr.'%;">'.$this->biEmpile('Appr.', 'Rem.', self::VIOLET).'</th>'
+            .'<th rowspan="2" style="width:'.$wObs.'%;">'.$this->biEmpile('Observations', 'Remarks', self::VIOLET).'</th>'
             .'</tr><tr>';
         foreach ($sequences as $sequence) {
-            $entete .= '<th style="width:'.$wSeqNote.'%;">Note</th><th style="width:'.$wSeqTotal.'%;">Total</th>';
+            $entete .= '<th style="width:'.$wSeqNote.'%;">'.$this->biEmpile('Note', 'Mark', self::VIOLET).'</th>'
+                .'<th style="width:'.$wSeqTotal.'%;">Total</th>';
         }
         $entete .= '</tr>';
 
@@ -422,18 +434,16 @@ class BulletinPrimaireGenerator
 
                 if ($index === 0) {
                     $corps .= '<td class="left matiere-cell" rowspan="'.$nbVolets.'">'
-                        .'<span class="matiere">'.$this->e($ligne['matiere']).'</span> '
-                        .'<span style="color:'.self::ARDOISE.';">/ '.$this->e($ligne['matiere_en']).'</span><br>'
-                        .'<span class="bareme">Sur / Over '.$ligne['bareme'].'</span>'
+                        .'<span class="matiere">'.$this->nomCompetence($ligne).'</span><br>'
+                        .'<span class="bareme">'.$this->bi('Sur', 'Over', self::ARDOISE).' '.$ligne['bareme'].'</span>'
                         .(! empty($ligne['observation'])
-                            ? '<br><span class="bareme">Observation : '.$this->e($ligne['observation']).'</span>'
+                            ? '<br><span class="bareme">'.$this->valeur('Observation', 'Remark').' : '.$this->e($ligne['observation']).'</span>'
                             : '')
                         .$this->appreciationsSequence($ligne)
                         .'</td>';
                 }
 
-                $corps .= '<td class="volet left">'.$this->e($volet['libelle'])
-                    .' <span style="color:'.self::ARDOISE.';">/ '.$this->e($volet['libelle_en']).'</span>'
+                $corps .= '<td class="volet left">'.$this->bi($volet['libelle'], $volet['libelle_en'], self::ARDOISE)
                     .($volet['bareme'] !== null
                         ? ' <span class="bareme">(/ '.$this->baremeVolet($volet['bareme']).')</span>'
                         : '')
@@ -462,7 +472,7 @@ class BulletinPrimaireGenerator
         // Ligne de synthèse : moyenne par séquence ramenée sur 20, puis le
         // total obtenu sur le barème cumulé de toutes les matières.
         $pied = '<tr class="total-row"><td class="left" colspan="2">'
-            .'Moyenne par séquence <span style="color:'.self::ACCENT.';">/ Average per sequence</span></td>';
+            .$this->bi('Moyenne par séquence', 'Average per sequence').'</td>';
         foreach ($bulletin['moyennes_sequences'] as $moyenne) {
             $pied .= '<td colspan="2">'.$this->nombre($moyenne).'</td>';
         }
@@ -470,6 +480,18 @@ class BulletinPrimaireGenerator
             .' / '.$bulletin['total_bareme'].'</td></tr>';
 
         return '<table class="grille"><thead>'.$entete.'</thead><tbody>'.$corps.$pied.'</tbody></table>';
+    }
+
+    /**
+     * Nom d'une compétence : bilingue quand le référentiel porte les deux
+     * libellés, et le seul libellé renseigné sinon — une barre oblique suivie
+     * du vide n'apprend rien.
+     */
+    private function nomCompetence(array $ligne): string
+    {
+        return $ligne['matiere_en']
+            ? $this->bi($ligne['matiere'], $ligne['matiere_en'], self::ARDOISE)
+            : $this->e($ligne['matiere']);
     }
 
     /** « Séquence 1 » → « Seq. 1 » : le libellé complet vient de la base (Sequence::libelle) et ferait déborder l'en-tête à chaque séquence supplémentaire. */
@@ -497,14 +519,14 @@ class BulletinPrimaireGenerator
     /** Légende des codes d'appréciation (mêmes seuils que MoyennePrimaireService::appreciationCompetence) et cartouches de signature. */
     private function piedGauche(): string
     {
-        $codes = '<div class="codes-titre">Codes d\'appréciation <span style="color:'.self::ACCENT.';">/ Assessment codes</span></div>'
-            .'<div class="codes-l"><b>A+</b> Expert (≥ 80 % du barème)</div>'
-            .'<div class="codes-l"><b>A</b> Compétence Acquise (≥ 60 %)</div>'
-            .'<div class="codes-l"><b>ECA</b> En Cours d\'Acquisition (≥ 50 %)</div>'
-            .'<div class="codes-l"><b>NA</b> Non Acquis (&lt; 50 %)</div>';
+        $codes = '<div class="codes-titre">'.$this->bi("Codes d'appréciation", 'Assessment codes').'</div>'
+            .'<div class="codes-l"><b>A+</b> '.$this->e($this->valeur('Expert (≥ 80 % du barème)', 'Expert (≥ 80% of the scale)')).'</div>'
+            .'<div class="codes-l"><b>A</b> '.$this->e($this->valeur('Compétence Acquise (≥ 60 %)', 'Competency Acquired (≥ 60%)')).'</div>'
+            .'<div class="codes-l"><b>ECA</b> '.$this->e($this->valeur("En Cours d'Acquisition (≥ 50 %)", 'Being Acquired (≥ 50%)')).'</div>'
+            .'<div class="codes-l"><b>NA</b> '.$this->e($this->valeur('Non Acquis (< 50 %)', 'Not Acquired (< 50%)')).'</div>';
 
         return '<table class="pied-bloc"><tr><td colspan="2" class="codes-cell">'.$codes.'</td></tr>'
-            .'<tr><td class="sign-lbl">L\'Enseignant<br><span style="color:'.self::ACCENT.';">Class teacher</span></td>'
+            .'<tr><td class="sign-lbl">'.$this->biEmpile("L'Enseignant", 'Class teacher', self::ACCENT).'</td>'
             .'<td class="sign-lbl">Parent</td></tr>'
             .'<tr><td class="zone">&nbsp;</td><td class="zone">&nbsp;</td></tr></table>';
     }
@@ -518,7 +540,7 @@ class BulletinPrimaireGenerator
         foreach ($sequences as $sequence) {
             $entete .= '<th>'.$this->e($this->abregerSequence($sequence->libelle)).'</th>';
         }
-        $entete .= '<th>Trim.</th></tr>';
+        $entete .= '<th>'.$this->bi('Trim.', 'Term', self::ACCENT).'</th></tr>';
 
         $totalParSequence = array_fill(0, max($sequences->count(), 1), 0.0);
         foreach ($bulletin['lignes'] as $ligne) {
@@ -533,7 +555,7 @@ class BulletinPrimaireGenerator
         }
         $ligneTotal .= '<td>'.$this->nombre($bulletin['total_obtenu']).'</td></tr>';
 
-        $ligneMoy = '<tr><td class="pied-lbl">Moy. / <span style="color:'.self::ACCENT.';">Avg</span></td>';
+        $ligneMoy = '<tr><td class="pied-lbl">'.$this->bi('Moy.', 'Avg').'</td>';
         foreach ($bulletin['moyennes_sequences'] as $moyenne) {
             $ligneMoy .= '<td>'.$this->nombre($moyenne).'</td>';
         }
@@ -541,14 +563,17 @@ class BulletinPrimaireGenerator
 
         // Le classement n'est calculé qu'au niveau du trimestre : pas de rang
         // par séquence isolée, pour ne pas fabriquer une donnée inexistante.
-        $ligneRang = '<tr><td class="pied-lbl">Rang / <span style="color:'.self::ACCENT.';">Rank</span></td>';
+        $ligneRang = '<tr><td class="pied-lbl">'.$this->bi('Rang', 'Rank').'</td>';
         foreach ($sequences as $sequence) {
             $ligneRang .= '<td>—</td>';
         }
         $ligneRang .= '<td class="value">'.($bulletin['rang'] ?? '—').' / '.$donnees['effectif']['total'].'</td></tr>';
 
         return '<table class="pied-bloc">'.$entete.$ligneTotal.$ligneMoy.$ligneRang.'</table>'
-            .'<div class="decision">'.$this->e($bulletin['appreciation_generale']).'</div>';
+            .'<div class="decision">'.$this->e($this->valeur(
+                $bulletin['appreciation_generale'],
+                $bulletin['appreciation_generale_en'] ?? $bulletin['appreciation_generale'],
+            )).'</div>';
     }
 
     /** Observations générales (zone libre), statistiques de classe et signature du directeur. */
@@ -561,15 +586,20 @@ class BulletinPrimaireGenerator
         // seul repère pour une signature manuscrite ; avec eux, elle ferait doublon.
         $ligneSignature = $visa === null ? '<br>_______________' : '';
         $pctReussite = $stats['evalues'] > 0 ? $this->nombre($stats['admis'] / $stats['evalues'] * 100, 1).' %' : '—';
+        $directeur = $this->langues('Le Directeur', 'Head teacher');
 
-        return '<table class="pied-bloc"><tr><td class="th-pied">Observations Générales<br><span style="color:'.self::ACCENT.';">General remarks</span></td></tr>'
+        return '<table class="pied-bloc"><tr><td class="th-pied">'.$this->biEmpile('Observations générales', 'General remarks', self::ACCENT).'</td></tr>'
             .'<tr><td class="zone-obs">&nbsp;</td></tr></table>'
             .'<table class="pied-bloc" style="margin-top:2mm;">'
-            .'<tr><td class="stat-lbl">Moy. Classe</td><td class="stat-val">'.$this->nombre($stats['moyenne_classe']).'</td></tr>'
+            .'<tr><td class="stat-lbl">'.$this->bi('Moy. classe', 'Class av.').'</td>'
+            .'<td class="stat-val">'.$this->nombre($stats['moyenne_classe']).'</td></tr>'
             .'<tr><td class="stat-lbl">Max / Min</td><td class="stat-val">'
             .$this->nombre($stats['premier']).' / '.$this->nombre($stats['dernier']).'</td></tr>'
-            .'<tr><td class="stat-lbl">% Réussite</td><td class="stat-val">'.$pctReussite.'</td></tr></table>'
+            .'<tr><td class="stat-lbl">'.$this->bi('% Réussite', 'Pass rate').'</td>'
+            .'<td class="stat-val">'.$pctReussite.'</td></tr></table>'
             .'<table class="no-border" style="margin-top:2mm;"><tr><td style="border:none;text-align:center;">'
-            .'<b>Le Directeur</b><br><span style="color:'.self::ACCENT.';">Head teacher</span><br>'.$celluleVisa.$ligneSignature.'</td></tr></table>';
+            .'<b>'.$this->e($directeur[0]).'</b><br>'
+            .'<span style="color:'.self::ACCENT.';">'.$this->e($directeur[1]).'</span><br>'
+            .$celluleVisa.$ligneSignature.'</td></tr></table>';
     }
 }

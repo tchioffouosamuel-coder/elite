@@ -10,6 +10,7 @@ import { Card } from '@/shared/ui/Card'
 import { Select } from '@/shared/ui/Field'
 import { Spinner, ErrorState, EmptyState } from '@/shared/ui/Feedback'
 import { DataTable, type Colonne } from '@/shared/ui/DataTable'
+import { ResteASaisirBadge } from './ResteASaisirBadge'
 import { triEcoleSousSystemeNiveauClasse } from '@/shared/lib/triHierarchique'
 import { useAuthStore } from '@/shared/store/authStore'
 
@@ -95,6 +96,15 @@ export function SuiviSaisiesPage() {
           <Jauge taux={l.notes_taux} />
         </div>
       ),
+    },
+    {
+      cle: 'reste',
+      entete: t('notes.reste_a_saisir'),
+      valeur: (l) => l.notes_manquantes,
+      // Le chiffre que la direction relance tel quel auprès de l'enseignant,
+      // là où la jauge ci-contre ne dit que l'allure générale. Il vient du
+      // serveur, qui le compte comme l'écran de l'enseignant.
+      cellule: (l) => <ResteASaisirBadge manquantes={l.notes_manquantes} />,
     },
     {
       cle: 'lecons',

@@ -25,6 +25,7 @@ use App\Support\Tenant;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Validation\Rule;
 use Maatwebsite\Excel\Facades\Excel;
 use RuntimeException;
@@ -48,7 +49,7 @@ class BusAffectationController extends Controller
 
         $affectations = $this->service->listerAffectations(Tenant::schoolIds(), $trajetId);
 
-        return ApiResponse::success($affectations->map(fn(BusAffectation $a) => $this->resumer($a))->values());
+        return ApiResponse::success($affectations->map(fn (BusAffectation $a) => $this->resumer($a))->values());
     }
 
     /** Tous les élèves de l'école, souscription bus incluse si elle existe — filtrable par classe. */
@@ -61,7 +62,7 @@ class BusAffectationController extends Controller
             $request->integer('eleve_id') ?: null,
         );
 
-        return ApiResponse::success($eleves->map(fn(Eleve $e) => $this->resumerEleve($e))->values());
+        return ApiResponse::success($eleves->map(fn (Eleve $e) => $this->resumerEleve($e))->values());
     }
 
     /**
@@ -74,9 +75,14 @@ class BusAffectationController extends Controller
         Eleve::forSchool(Tenant::schoolIds())->dansPerimetre($request->user())->findOrFail($eleveId);
 
         $eleve = $this->service->listerElevesTransport(Tenant::schoolIds(), null, null, $eleveId)
-            ->first(fn(Eleve $e) => $e->id === $eleveId);
+            ->first(fn (Eleve $e) => $e->id === $eleveId);
 
-        return ApiResponse::success($eleve ? $this->resumerEleve($eleve) : null);
+        // `eleves.situation` ouvre cette route à l'enseignant sans lui donner
+        // la flotte : masquer les montants sans `bus.view`, cf. le
+        // commentaire sur la route (routes/api.php).
+        $masquerMontants = ! $request->user()->permissionsDeBase()->contains('bus.view');
+
+        return ApiResponse::success($eleve ? $this->resumerEleve($eleve, $masquerMontants) : null);
     }
 
     /** Effectif souscrit par école et situation financière du mois en cours — les tuiles au-dessus de la liste. */
@@ -97,10 +103,10 @@ class BusAffectationController extends Controller
         $groupePar = $this->groupePar($request);
 
         $affectations = $this->service->listerPourImpression(Tenant::schoolIds(), $filtres);
-        $resumes = $affectations->map(fn(BusAffectation $a) => $this->resumer($a))->values();
+        $resumes = $affectations->map(fn (BusAffectation $a) => $this->resumer($a))->values();
 
         $resultats = $groupePar
-            ? $resumes->groupBy(fn(array $r) => $this->cleGroupe($r, $groupePar))->map->values()
+            ? $resumes->groupBy(fn (array $r) => $this->cleGroupe($r, $groupePar))->map->values()
             : $resumes;
 
         return ApiResponse::success([
@@ -230,7 +236,7 @@ class BusAffectationController extends Controller
 
         $message = "{$resultat['souscrits']} élève(s) souscrit(s) au bus.";
         if ($resultat['ignores'] !== []) {
-            $message .= ' Déjà affecté(s) : ' . implode(', ', $resultat['ignores']) . '.';
+            $message .= ' Déjà affecté(s) : '.implode(', ', $resultat['ignores']).'.';
         }
 
         return ApiResponse::success($resultat, $message);
@@ -260,7 +266,7 @@ class BusAffectationController extends Controller
             $message .= " {$import->versementsIgnores} déjà présent(s), ignoré(s).";
         }
         if (count($import->erreurs) > 0) {
-            $message .= ' ' . count($import->erreurs) . ' ligne(s) en erreur.';
+            $message .= ' '.count($import->erreurs).' ligne(s) en erreur.';
         }
 
         return ApiResponse::success([
@@ -380,7 +386,7 @@ class BusAffectationController extends Controller
     }
 
     /** @return array<string, mixed> */
-    private function resumerEleve(Eleve $eleve): array
+    private function resumerEleve(Eleve $eleve, bool $masquerMontants = false): array
     {
         $affectation = $eleve->busAffectations->first();
 
@@ -405,9 +411,9 @@ class BusAffectationController extends Controller
                     'heure_passage' => $affectation->arret->heure_passage,
                 ] : null,
                 'option_trajet' => $affectation->option_trajet,
-                'tarif_mensuel' => $affectation->tarif_mensuel,
-                'remise' => $affectation->remise,
-                'tarif_net' => $affectation->tarif_net,
+                'tarif_mensuel' => $masquerMontants ? null : $affectation->tarif_mensuel,
+                'remise' => $masquerMontants ? null : $affectation->remise,
+                'tarif_net' => $masquerMontants ? null : $affectation->tarif_net,
                 'statut_paiement' => $affectation->statut_paiement,
             ] : null,
             'moratoire' => $eleve->moratoire_valide ? [
@@ -434,7 +440,7 @@ class BusAffectationController extends Controller
             'option_trajet' => $request->string('option_trajet')->toString() ?: null,
             'statut' => $request->string('statut')->toString() ?: null,
             'nom' => $request->string('nom')->toString() ?: null,
-        ], fn($v) => $v !== null);
+        ], fn ($v) => $v !== null);
     }
 
     private function groupePar(Request $request): ?string
@@ -529,10 +535,10 @@ class BusAffectationController extends Controller
         return [$ecole, $data['titre_fr'], $data['titre_en'], $colonnes, $lignes, $meta];
     }
 
-    /** @param \Illuminate\Support\Collection<int, BusAffectation> $affectations */
+    /** @param Collection<int, BusAffectation> $affectations */
     private function lignesListeTransport($affectations, array $colonnes): array
     {
-        return $affectations->sortBy(fn(BusAffectation $a) => $a->eleve?->nom_complet)
+        return $affectations->sortBy(fn (BusAffectation $a) => $a->eleve?->nom_complet)
             ->values()
             ->map(function (BusAffectation $affectation, int $index) use ($colonnes) {
                 $ligne = [];
@@ -600,13 +606,13 @@ class BusAffectationController extends Controller
     private function entetesListeTransport(): array
     {
         return collect(ListeTransportColonnes::clesValides())
-            ->mapWithKeys(fn(string $cle) => [$cle => ListeTransportColonnes::libelle($cle)])
+            ->mapWithKeys(fn (string $cle) => [$cle => ListeTransportColonnes::libelle($cle)])
             ->all();
     }
 
     private function affectation(int $id): BusAffectation
     {
         // Par l'élève, pas par le trajet : cf. BusService::listerAffectations().
-        return BusAffectation::whereHas('eleve', fn($q) => $q->forSchool(Tenant::schoolIds()))->findOrFail($id);
+        return BusAffectation::whereHas('eleve', fn ($q) => $q->forSchool(Tenant::schoolIds()))->findOrFail($id);
     }
 }

@@ -20,6 +20,7 @@ import { Spinner, EmptyState, ErrorState } from '@/shared/ui/Feedback'
 import { useAuthStore } from '@/shared/store/authStore'
 import { succes, erreur } from '@/shared/lib/alertes'
 import type { ApiError } from '@/shared/types/api'
+import { formatDateCourte } from '@/shared/lib/dates'
 
 function ajouterJours(iso: string, delta: number): string {
   const [a, m, j] = iso.split('-').map(Number)
@@ -180,7 +181,9 @@ function FeuilleModal({ cours, date, onClose, onEnregistre }: { cours: CoursJour
                     <span className="min-w-0">
                       <span className="text-sm font-medium text-navy-800">{lecon.titre}</span>
                       {lecon.deja_traitee && !lecon.faite_aujourdhui && (
-                        <span className="ml-2 rounded-full bg-green-50 px-2 py-0.5 text-[0.625rem] font-semibold text-green-600">Traitée</span>
+                        <span className="ml-2 rounded-full bg-green-50 px-2 py-0.5 text-[0.625rem] font-semibold text-green-600">
+                          {lecon.date_validation ? `Traitée le ${formatDateCourte(lecon.date_validation)}` : 'Traitée'}
+                        </span>
                       )}
                       <span className="block text-xs text-navy-400">{[lecon.chemin, lecon.sequence].filter(Boolean).join(' · ')}</span>
                       {lecon.faite_aujourdhui && lecon.validee_par && (

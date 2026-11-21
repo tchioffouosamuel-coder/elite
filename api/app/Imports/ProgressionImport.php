@@ -4,6 +4,7 @@ namespace App\Imports;
 
 use App\Models\ClasseMatiere;
 use App\Models\ProgressionItem;
+use App\Support\Progression\ProgressionGabaritColonnes;
 use App\Support\Progression\ResolveurFicheProgression;
 use Carbon\CarbonImmutable;
 use Illuminate\Http\UploadedFile;
@@ -34,8 +35,16 @@ class ProgressionImport implements ToCollection, WithHeadingRow
      * gabarits : « Competency » (primaire seul) et « Teaching / Strategy »
      * (secondaire seul) y figurent toutes les deux, la colonne absente du
      * fichier importé n'apparaissant simplement jamais dans les en-têtes lus.
+     *
+     * Trois écritures par colonne : l'anglaise des gabarits d'origine, la
+     * bilingue que produit aujourd'hui le modèle téléchargeable
+     * ({@see ProgressionGabaritColonnes}), et la
+     * française seule — un enseignant qui retape ses en-têtes dans sa langue
+     * est relu sans erreur, et les fiches déjà remplies en anglais restent
+     * importables.
      */
     private const COLONNES = [
+        // Anglais : les gabarits d'origine.
         'week' => 'semaine',
         'dateplanned' => 'date_prevue',
         'datetaught' => 'date_realisee',
@@ -45,17 +54,69 @@ class ProgressionImport implements ToCollection, WithHeadingRow
         'subtopic' => 'sous_topic',
         'competency' => 'competence',
         'learningoutcomes' => 'expected_learning_outcomes',
+        'expectedlearningoutcomes' => 'expected_learning_outcomes',
+        'entrybehaviour' => 'entry_behaviour',
         'entrybehaviourpreviousknowledge' => 'entry_behaviour',
         'teachingaids' => 'teaching_aids',
         'resourcesteachingaids' => 'teaching_aids',
         'teachingstrategy' => 'teaching_learning_strategies',
+        'teachinglearningstrategies' => 'teaching_learning_strategies',
         'teachersactivities' => 'facilitators_activities',
+        'facilitatorsactivities' => 'facilitators_activities',
         'learnersactivities' => 'learners_activities',
         'assessment' => 'assessment',
         'assessmentevaluation' => 'assessment',
         'assignment' => 'assignment',
         'remarks' => 'remarks',
+
+        // Bilingue : le modèle téléchargeable d'aujourd'hui.
+        'semaineweek' => 'semaine',
+        'dateprevuedateplanned' => 'date_prevue',
+        'daterealiseedatetaught' => 'date_realisee',
+        'dureeduration' => 'duree',
+        'periodesperiods' => 'duree',
+        'themetopic' => 'topic',
+        'sousthemesubtopic' => 'sous_topic',
+        'competencecompetency' => 'competence',
+        'objectifsdapprentissagelearningoutcomes' => 'expected_learning_outcomes',
+        'prerequisentrybehaviour' => 'entry_behaviour',
+        'supportsdidactiquesteachingaids' => 'teaching_aids',
+        'ressourcesresourcesteachingaids' => 'teaching_aids',
+        'strategiesteachingstrategy' => 'teaching_learning_strategies',
+        'activitesdelenseignantteachersactivities' => 'facilitators_activities',
+        'activitesdesapprenantslearnersactivities' => 'learners_activities',
+        'evaluationassessment' => 'assessment',
+        'devoirassignment' => 'assignment',
+        'observationsremarks' => 'remarks',
+
+        // Français seul : en-têtes retapés à la main.
+        'semaine' => 'semaine',
+        'dateprevue' => 'date_prevue',
+        'daterealisee' => 'date_realisee',
+        'duree' => 'duree',
+        'periodes' => 'duree',
+        'theme' => 'topic',
+        'soustheme' => 'sous_topic',
+        'competence' => 'competence',
+        'objectifsdapprentissage' => 'expected_learning_outcomes',
+        'objectifs' => 'expected_learning_outcomes',
+        'prerequis' => 'entry_behaviour',
+        'supportsdidactiques' => 'teaching_aids',
+        'ressources' => 'teaching_aids',
+        'strategies' => 'teaching_learning_strategies',
+        'activitesdelenseignant' => 'facilitators_activities',
+        'activitesdesapprenants' => 'learners_activities',
+        'evaluation' => 'assessment',
+        'devoir' => 'assignment',
+        'observations' => 'remarks',
     ];
+
+    /**
+     * Écritures acceptées de la colonne « Semaine », qui sert de repère pour
+     * trouver la ligne d'en-tête ({@see ligneEnTeteFeuille()}) : le modèle la
+     * nomme aujourd'hui « Semaine / Week », les gabarits d'origine « Week ».
+     */
+    private const CLES_SEMAINE = ['week', 'semaine', 'semaineweek'];
 
     public int $creees = 0;
 
@@ -242,7 +303,8 @@ class ProgressionImport implements ToCollection, WithHeadingRow
 
     /**
      * Détecte la ligne d'en-tête réelle d'une feuille déjà chargée, en y
-     * cherchant la colonne « Week » sur les lignes 7 ou 8 — sans présumer du
+     * cherchant la colonne « Semaine / Week » sur les lignes 7 ou 8 — quelle
+     * que soit son écriture (cf. CLES_SEMAINE) — sans présumer du
      * cycle attendu. Utilisée aussi bien pour l'import matière par matière
      * (`ligneEnTete()`) que pour l'import groupé d'une classe entière, où
      * chaque feuille du classeur doit être vérifiée individuellement.
@@ -252,7 +314,7 @@ class ProgressionImport implements ToCollection, WithHeadingRow
         foreach ([7, 8] as $ligne) {
             foreach ($feuille->getRowIterator($ligne, $ligne) as $ligneEntete) {
                 foreach ($ligneEntete->getCellIterator() as $cellule) {
-                    if (self::cle((string) $cellule->getValue()) === 'week') {
+                    if (in_array(self::cle((string) $cellule->getValue()), self::CLES_SEMAINE, true)) {
                         return $ligne;
                     }
                 }

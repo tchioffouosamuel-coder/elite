@@ -818,7 +818,8 @@
       "taux_recouvrement": "Taux de recouvrement",
       "versements_recents": "Derniers versements",
       "aucun_versement": "Aucun versement enregistré.",
-      "encaisser": "Encaisser"
+      "encaisser": "Encaisser",
+      "montants_masques": "Les montants ne sont visibles que depuis la caisse."
     },
     "photo_updated": "Photo mise à jour.",
     "photo_deleted": "Photo supprimée.",
@@ -882,6 +883,9 @@
   },
   "notes": {
     "ouverture_saisie": "Ouverture du remplissage des notes",
+    "reste_a_saisir": "Reste à saisir",
+    "a_saisir": "{{count}} à saisir",
+    "a_jour": "À jour",
     "sequence_numero": "Séquence {{numero}}",
     "ouverte": "Ouverte",
     "fermee": "Fermée",
@@ -893,6 +897,8 @@
     "observation_placeholder": "Observation de l'enseignant…",
     "select_prompt": "Choisissez une matière et une séquence pour afficher la grille.",
     "saved": "{{count}} note(s) enregistrée(s).",
+    "autoriser": "Autoriser la modification",
+    "autoriser_ok": "L'enseignant peut de nouveau modifier les notes de cette séquence.",
     "bareme_hint": "Matière notée sur {{bareme}}, répartie ainsi par volet et par séquence : {{repartition}}.",
     "saisir": "Saisir les notes",
     "trim_colonne": "Trim.",
@@ -941,7 +947,10 @@
     "tendance_progression": "En progression",
     "tendance_stagnation": "Stagnant",
     "tendance_baisse": "En baisse",
-    "tendance_indisponible": "Pas assez de données"
+    "tendance_indisponible": "Pas assez de données",
+    "note_manquante": "Note manquante",
+    "bloque_titre": "Notes indisponibles",
+    "bloque_message": "Un solde de {{montant}} reste dû. Régularisez à la caisse de l'établissement pour consulter les notes de séquence."
   },
   "avis": {
     "title": "Espace d'évaluation",
@@ -1079,7 +1088,14 @@
     "search_classe": "Rechercher une classe…",
     "empty_classe": "Aucune classe disponible.",
     "search_eleve": "Rechercher un élève…",
-    "empty_classement": "Aucun élève dans cette classe."
+    "empty_classement": "Aucun élève dans cette classe.",
+    "synthese": "Synthèse trimestrielle",
+    "synthese_description": "Toute la classe en lignes, chaque matière en colonnes : les notes de séquence, la note de trimestre et la moyenne. Le classeur Excel se réimporte pour corriger les notes — jamais les moyennes, qui en sont déduites.",
+    "synthese_pdf": "Télécharger le PDF",
+    "synthese_excel": "Télécharger le classeur",
+    "synthese_import": "Importer des corrections",
+    "synthese_import_title": "Corriger les notes depuis la synthèse",
+    "ecole": "École"
   },
   "alerts": {
     "sanction_deleted": "Sanction supprimée.",
@@ -1419,11 +1435,29 @@
     "recherche_classe": "Rechercher une classe…",
     "sequence_libre": "Sans séquence imposée",
     "traitee": "Traitée",
+    "traitee_le": "Traitée le {{date}}",
     "validee_par": "Validée par {{nom}}",
     "avancement": "{{traitees}} leçon(s) traitée(s) sur {{lecons}}",
     "fiche_partagee": "Partagée avec vos autres classes de ce niveau",
     "saved": "Programme enregistré ({{count}} leçon(s)).",
     "lecon": "Leçon",
+    "champs": {
+      "topic": "Thème",
+      "duree": "Durée",
+      "periodes": "Périodes",
+      "sous_topic": "Sous-thème",
+      "competence": "Compétence",
+      "expected_learning_outcomes": "Objectifs d'apprentissage",
+      "entry_behaviour": "Prérequis",
+      "teaching_aids": "Supports didactiques",
+      "resources": "Ressources didactiques",
+      "teaching_learning_strategies": "Stratégies d'enseignement",
+      "facilitators_activities": "Activités de l'enseignant",
+      "learners_activities": "Activités des apprenants",
+      "assessment": "Évaluation",
+      "assignment": "Devoir",
+      "remarks": "Observations"
+    },
     "importer_fiche": "Importer la fiche",
     "import_titre": "Importer la fiche de progression",
     "import_format": "Classeur au format de l'établissement : en-têtes en ligne 6, une ligne par leçon. Seule la première feuille est lue.",

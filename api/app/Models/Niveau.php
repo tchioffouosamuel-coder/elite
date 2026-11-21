@@ -16,8 +16,13 @@ class Niveau extends Model
         return $this->belongsTo(School::class);
     }
 
+    /**
+     * La colonne de la table `niveaux` s'appelle `sous_system_id` (sans « e »),
+     * pas `sous_systeme_id` : sans clé étrangère explicite, Eloquent cherchait
+     * une colonne inexistante et la relation revenait toujours vide.
+     */
     public function sousSysteme(): BelongsTo
     {
-        return $this->belongsTo(SousSysteme::class);
+        return $this->belongsTo(SousSysteme::class, 'sous_system_id');
     }
 }

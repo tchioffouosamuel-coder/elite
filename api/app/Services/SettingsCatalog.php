@@ -214,6 +214,19 @@ class SettingsCatalog
                 'label_fr' => "Seuil d'insolvabilité — pourcentage de la scolarité restant dû (%)",
                 'label_en' => 'Insolvency threshold — percentage of tuition still due (%)',
             ],
+            // Au-delà de ce montant restant dû, l'espace parent masque les
+            // notes de séquence de l'enfant (pas le bulletin officiel) et
+            // invite à régulariser à la caisse. 0 désactive le blocage —
+            // c'est le réglage par défaut, pour ne pas bloquer une école qui
+            // n'a pas choisi cette politique.
+            [
+                'key' => 'seuil_blocage_notes',
+                'groupe' => 'finance',
+                'type' => 'number',
+                'default' => 0,
+                'label_fr' => 'Blocage des notes aux parents — montant restant dû au-delà duquel les notes de séquence sont masquées (FCFA, 0 = désactivé)',
+                'label_en' => 'Grade lock for parents — amount still owed beyond which sequence grades are hidden (FCFA, 0 = disabled)',
+            ],
             // Politiques d'établissement, affichées aux parents sur la carte
             // finance de leur enfant — pas de date par élève ou par classe, une
             // seule échéance pour toute l'école.

@@ -86,7 +86,9 @@ class ScolariteController extends Controller
         // au portail parent qui réutilise ce même scope.
         $dossier->load(['versements' => fn ($q) => $q->with(['lignes', 'encaisseur', 'annulePar'])]);
 
-        return ApiResponse::success(new DossierScolariteResource($dossier, avecRubriques: true));
+        $masquerMontants = ! $request->user()->permissionsDeBase()->contains('finance.view');
+
+        return ApiResponse::success(new DossierScolariteResource($dossier, avecRubriques: true, masquerMontants: $masquerMontants));
     }
 
     public function encaisser(Request $request, int $dossierId): JsonResponse

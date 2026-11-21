@@ -69,13 +69,24 @@ class CompetenceController extends Controller
             fn ($q) => $q->where('is_active', true)->whereHas('anneeScolaire', fn ($aq) => $aq->whereIn('school_id', Tenant::schoolIds()))
         )->first();
 
-        return ApiResponse::success($attributions->map(fn (ClasseCompetence $cc) => [
-            'classe_competence_id' => $cc->id,
-            'classe_id' => $cc->classe->id,
-            'classe' => $cc->classe->nom,
-            'competence' => $cc->competence->label_fr,
-            'taux_remplissage' => $sequenceActive ? $this->notes->tauxRemplissage($cc, $sequenceActive) : null,
-        ])->values());
+        return ApiResponse::success($attributions->map(function (ClasseCompetence $cc) use ($sequenceActive) {
+            $remplissage = $sequenceActive ? $this->notes->remplissage($cc, $sequenceActive) : null;
+
+            return [
+                'classe_competence_id' => $cc->id,
+                'classe_id' => $cc->classe->id,
+                'classe' => $cc->classe->nom,
+                'competence' => $cc->competence->label_fr,
+                'taux_remplissage' => $remplissage === null ? null : ($remplissage['attendues'] === 0
+                    ? 0
+                    : (int) round($remplissage['saisies'] / $remplissage['attendues'] * 100)),
+                // Idem secondaire : le reste à saisir, affiché tel quel sur
+                // la carte de classe de l'écran « Mes notes » du mobile.
+                'notes_attendues' => $remplissage['attendues'] ?? null,
+                'notes_saisies' => $remplissage['saisies'] ?? null,
+                'notes_manquantes' => $remplissage['manquantes'] ?? null,
+            ];
+        })->values());
     }
 
     /**
@@ -100,13 +111,24 @@ class CompetenceController extends Controller
             fn ($q) => $q->where('is_active', true)->whereHas('anneeScolaire', fn ($aq) => $aq->whereIn('school_id', Tenant::schoolIds()))
         )->first();
 
-        return ApiResponse::success($attributions->map(fn (ClasseCompetence $cc) => [
-            'classe_competence_id' => $cc->id,
-            'classe_id' => $cc->classe->id,
-            'classe' => $cc->classe->nom,
-            'competence' => $cc->competence->label_fr,
-            'taux_remplissage' => $sequenceActive ? $this->notes->tauxRemplissage($cc, $sequenceActive) : null,
-        ])->values());
+        return ApiResponse::success($attributions->map(function (ClasseCompetence $cc) use ($sequenceActive) {
+            $remplissage = $sequenceActive ? $this->notes->remplissage($cc, $sequenceActive) : null;
+
+            return [
+                'classe_competence_id' => $cc->id,
+                'classe_id' => $cc->classe->id,
+                'classe' => $cc->classe->nom,
+                'competence' => $cc->competence->label_fr,
+                'taux_remplissage' => $remplissage === null ? null : ($remplissage['attendues'] === 0
+                    ? 0
+                    : (int) round($remplissage['saisies'] / $remplissage['attendues'] * 100)),
+                // Idem secondaire : le reste à saisir, affiché tel quel sur
+                // la carte de classe de l'écran « Mes notes » du mobile.
+                'notes_attendues' => $remplissage['attendues'] ?? null,
+                'notes_saisies' => $remplissage['saisies'] ?? null,
+                'notes_manquantes' => $remplissage['manquantes'] ?? null,
+            ];
+        })->values());
     }
 
     public function index(): JsonResponse
@@ -168,7 +190,7 @@ class CompetenceController extends Controller
             if ($motDePasse === '') {
                 return ApiResponse::error(
                     "Cette compétence porte déjà {$notes} note(s). Confirmez votre mot de passe pour la "
-                        . 'supprimer quand même, avec ses matières, ses attributions et ses notes.',
+                        .'supprimer quand même, avec ses matières, ses attributions et ses notes.',
                     409,
                 );
             }
@@ -212,7 +234,7 @@ class CompetenceController extends Controller
             if ($motDePasse === '') {
                 return ApiResponse::error(
                     count($competencesNotees).' compétence(s) portent déjà des notes. Confirmez votre mot '
-                        . 'de passe pour les supprimer quand même, avec leurs matières, attributions et notes.',
+                        .'de passe pour les supprimer quand même, avec leurs matières, attributions et notes.',
                     409,
                 );
             }
@@ -518,7 +540,7 @@ class CompetenceController extends Controller
             if ($motDePasse === '') {
                 return ApiResponse::error(
                     'Des notes ont déjà été saisies pour cette compétence dans cette classe. '
-                        . 'Confirmez votre mot de passe pour la supprimer quand même, avec ses affectations et ses notes.',
+                        .'Confirmez votre mot de passe pour la supprimer quand même, avec ses affectations et ses notes.',
                     409,
                 );
             }

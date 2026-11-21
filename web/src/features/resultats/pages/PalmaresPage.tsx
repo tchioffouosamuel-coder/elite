@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 import { Trophy, FileSpreadsheet, FileDown } from 'lucide-react'
@@ -25,6 +25,25 @@ export function PalmaresPage() {
 
   const { data: classes } = useQuery({ queryKey: ['classes'], queryFn: () => fetchClasses() })
   const { data: sousSystemes } = useQuery({ queryKey: ['sous-systemes'], queryFn: () => fetchSousSystemes() })
+
+  /**
+   * Chaque établissement du complexe porte ses propres « Francophone »,
+   * « Anglophone »… : listés tels quels, le menu répéterait trois fois les
+   * mêmes intitulés. On n'en garde qu'un par code — le serveur retrouve ses
+   * équivalents dans les autres écoles.
+   */
+  const sectionsUniques = useMemo(
+    () => [...new Map((sousSystemes ?? []).map((s) => [s.code, s])).values()],
+    [sousSystemes],
+  )
+
+  // Le complexe sépare primaire et secondaire en établissements distincts, et
+  // deux cycles peuvent nommer une classe pareillement : l'école ne lève
+  // l'ambiguïté que s'il y en a réellement plusieurs à départager.
+  const plusieursEcoles = useMemo(
+    () => new Set((classes ?? []).map((c) => c.school?.id).filter(Boolean)).size > 1,
+    [classes],
+  )
   const { data, isLoading } = useQuery({
     queryKey: ['palmares', classeId, sousSystemeId],
     queryFn: () =>
@@ -65,19 +84,19 @@ export function PalmaresPage() {
           <option value="">{t('common.all')}</option>
           {classes?.map((c) => (
             <option key={c.id} value={c.id}>
-              {c.nom}
+              {plusieursEcoles && c.school?.name ? `${c.nom} — ${c.school.name}` : c.nom}
             </option>
           ))}
         </Select>
 
-        {(sousSystemes?.length ?? 0) > 0 && (
+        {sectionsUniques.length > 0 && (
           <Select
             value={sousSystemeId}
             onChange={(e) => setSousSystemeId(e.target.value ? Number(e.target.value) : '')}
             className="max-w-xs"
           >
             <option value="">{t('resultats.toutes_sections')}</option>
-            {sousSystemes?.map((s) => (
+            {sectionsUniques.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.nom}
               </option>
@@ -98,6 +117,7 @@ export function PalmaresPage() {
             <tr>
               <Th>#</Th>
               <Th>{t('eleves.nom_complet')}</Th>
+              {data.multi_ecoles && <Th>{t('resultats.ecole')}</Th>}
               <Th>{t('classes.title')}</Th>
               <Th>{t('resultats.moyenne')}</Th>
             </tr>
@@ -107,6 +127,7 @@ export function PalmaresPage() {
               <Tr key={e.eleve_id}>
                 <Td className="font-semibold text-gold-600">{i + 1}</Td>
                 <Td className="font-medium">{e.nom_complet}</Td>
+                {data.multi_ecoles && <Td className="text-navy-500">{e.ecole}</Td>}
                 <Td>{e.classe}</Td>
                 <Td className="font-semibold">{e.moyenne.toFixed(2)}</Td>
               </Tr>

@@ -8,6 +8,7 @@ import {
   sauvegarderNotesPrimaire,
   fetchAppreciationsSequencePrimaire,
   sauvegarderAppreciationsSequencePrimaire,
+  autoriserModificationNotesPrimaire,
   LIBELLES_COMPOSANTES,
   type Composante,
   type GrillePrimaire,
@@ -156,6 +157,8 @@ export function NotesPrimaireDetail({ classeId, classeMatiereId, matiere }: Note
   // appreciations[eleve_id][sequence_id] — uniquement les deux premières séquences du trimestre (point 16).
   const [appreciationsSeq, setAppreciationsSeq] = useState<Record<number, Record<number, string>>>({})
   const [submitting, setSubmitting] = useState(false)
+  const [sequenceAutoriserId, setSequenceAutoriserId] = useState<number | ''>('')
+  const [autorisationEnCours, setAutorisationEnCours] = useState(false)
 
   const { data: trimestres } = useQuery({
     queryKey: ['trimestres', classeId],
@@ -229,6 +232,26 @@ export function NotesPrimaireDetail({ classeId, classeMatiereId, matiere }: Note
     setValeurs(initial)
     setObservations(initialObservations)
   }, [grille])
+
+  useEffect(() => {
+    if (sequenceAutoriserId === '' && grille && grille.sequences.length > 0) {
+      setSequenceAutoriserId(grille.sequences[0].id)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [grille?.sequences.map((s) => s.id).join(',')])
+
+  const autoriserModification = async () => {
+    if (sequenceAutoriserId === '') return
+    setAutorisationEnCours(true)
+    try {
+      await autoriserModificationNotesPrimaire(Number(classeMatiereId), sequenceAutoriserId)
+      succes(t('notes.autoriser_ok'))
+    } catch (err) {
+      erreur((err as ApiError).message)
+    } finally {
+      setAutorisationEnCours(false)
+    }
+  }
 
   const notesInvalides =
     grille !== undefined &&
@@ -332,6 +355,26 @@ export function NotesPrimaireDetail({ classeId, classeMatiereId, matiere }: Note
             peutImporter={can('notes.create') && sequencesEditables.length > 0}
             onImported={() => queryClient.invalidateQueries({ queryKey: ['grille-primaire', classeMatiereId, trimestreId] })}
           />
+        )}
+
+        {grille && grille.sequences.length > 0 && can('notes.autoriser') && (
+          <>
+            <Select
+              label={t('notes.sequence')}
+              value={sequenceAutoriserId}
+              onChange={(e) => setSequenceAutoriserId(e.target.value ? Number(e.target.value) : '')}
+              className="max-w-40"
+            >
+              {grille.sequences.map((s, index) => (
+                <option key={s.id} value={s.id}>
+                  S{index + 1}
+                </option>
+              ))}
+            </Select>
+            <Button type="button" variant="secondary" onClick={autoriserModification} disabled={autorisationEnCours}>
+              {t('notes.autoriser')}
+            </Button>
+          </>
         )}
       </div>
 

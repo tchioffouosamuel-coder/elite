@@ -235,6 +235,7 @@ class BulletinService extends BaseService
             'mention_travail' => $this->moyennes->mentionTravail($eleve->school_id, $general['moyenne']),
             'mention_conduite' => $this->moyennes->mentionConduite($eleve->school_id, $heuresNonJustifiees),
             'conseil' => $this->conseil($matieresFaibles, $affectations->count(), $general['moyenne']),
+            'conseil_en' => $this->conseil($matieresFaibles, $affectations->count(), $general['moyenne'], 'en'),
             'heures_justifiees' => (float) ($absence?->heures_justifiees ?? 0),
             'heures_non_justifiees' => $heuresNonJustifiees,
             'sanctions' => Sanction::where('eleve_id', $eleve->id)->where('trimestre_id', $trimestre->id)->get(),
@@ -246,20 +247,30 @@ class BulletinService extends BaseService
      * Conseil de fin de bulletin, repris de getAdvice() dans _smapp : au-delà de
      * 70 % de matières sous la moyenne le détail n'a plus de sens, on renvoie un
      * constat global ; sinon on cite les trois matières les plus problématiques.
+     *
+     * Rendu dans les deux langues (`conseil` / `conseil_en`) plutôt qu'une
+     * seule : c'est le générateur qui sait de quel sous-système relève la
+     * classe, et la phrase ne se traduit pas à l'affichage — elle se compose.
+     * Les noms de matières cités, eux, restent ceux du catalogue.
      */
-    private function conseil(array $matieresFaibles, int $totalMatieres, ?float $moyenneGenerale): string
+    private function conseil(array $matieresFaibles, int $totalMatieres, ?float $moyenneGenerale, string $langue = 'fr'): string
     {
+        $anglais = $langue === 'en';
+
         if ($matieresFaibles === []) {
-            return $moyenneGenerale !== null && $moyenneGenerale >= self::NOTE_PASSAGE
-                ? 'Excellent travail, continuez ainsi !'
-                : "Un effort général s'impose";
+            if ($moyenneGenerale !== null && $moyenneGenerale >= self::NOTE_PASSAGE) {
+                return $anglais ? 'Excellent work, keep it up!' : 'Excellent travail, continuez ainsi !';
+            }
+
+            return $anglais ? 'An all-round effort is needed' : "Un effort général s'impose";
         }
 
         if (count($matieresFaibles) > (int) ceil(0.7 * max(1, $totalMatieres))) {
-            return 'Presque tout !!!';
+            return $anglais ? 'Almost everything!!!' : 'Presque tout !!!';
         }
 
-        return 'Effort requis en : '.implode(', ', array_slice($matieresFaibles, 0, 3));
+        return ($anglais ? 'Effort needed in: ' : 'Effort requis en : ')
+            .implode(', ', array_slice($matieresFaibles, 0, 3));
     }
 
     /**

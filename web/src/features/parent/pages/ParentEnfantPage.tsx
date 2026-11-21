@@ -27,6 +27,7 @@ import {
   Check,
   TrendingUp,
   Camera,
+  Lock,
 } from 'lucide-react'
 import {
   fetchEnfant,
@@ -1015,6 +1016,14 @@ function NotesCard({ eleveId }: { eleveId: number }) {
         <Spinner />
       ) : error ? (
         <ErrorState message={error?.message} />
+      ) : data?.bloque ? (
+        <div className="flex flex-col items-center gap-2 rounded-lg bg-red-50 px-4 py-6 text-center">
+          <Lock className="h-6 w-6 text-red-400" />
+          <p className="text-sm font-semibold text-red-600">{t('parentNotes.bloque_titre')}</p>
+          <p className="text-sm text-navy-500">
+            {t('parentNotes.bloque_message', { montant: francs(data.reste_a_payer ?? 0) })}
+          </p>
+        </div>
       ) : (
         <div className="flex flex-col gap-3">
           {data && (
@@ -1028,25 +1037,39 @@ function NotesCard({ eleveId }: { eleveId: number }) {
             <p className="px-1 text-sm text-navy-400">{t('parentNotes.aucune_note')}</p>
           ) : (
             <div className="flex flex-col divide-y divide-navy-50">
-              {lignes.map((ligne) => (
-                <div key={ligne.matiere_id ?? ligne.competence_id} className="flex flex-col gap-1.5 py-2.5 first:pt-0 last:pb-0">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-sm font-medium text-navy-700">{ligne.matiere ?? ligne.competence}</span>
-                    <TendanceBadge tendance={ligne.tendance} />
-                  </div>
-                  <div className="flex flex-wrap gap-2">
-                    {ligne.notes.map((n) => (
-                      <span
-                        key={n.sequence_id}
-                        className="rounded-md bg-navy-50 px-2 py-0.5 text-xs text-navy-500"
-                        title={n.libelle}
-                      >
-                        {n.libelle} : {n.appreciation ? (n.appreciation.emoji ?? n.appreciation.label_fr) : (n.valeur ?? n.total ?? '—')}
+              {lignes.map((ligne) => {
+                // Mode appréciation (maternelle) : des visages, pas de barème numérique.
+                const bareme = ligne.mode === 'appreciation' ? null : (ligne.bareme ?? (ligne.matiere_id ? 20 : null))
+
+                return (
+                  <div key={ligne.matiere_id ?? ligne.competence_id} className="flex flex-col gap-1.5 py-2.5 first:pt-0 last:pb-0">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-sm font-medium text-navy-700">
+                        {ligne.matiere ?? ligne.competence}
+                        {bareme !== null && <span className="ml-1 text-xs font-normal text-navy-400">/{bareme}</span>}
                       </span>
-                    ))}
+                      <TendanceBadge tendance={ligne.tendance} />
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {ligne.notes.map((n) => {
+                        const manquante = n.valeur == null && n.total == null && !n.appreciation
+
+                        return (
+                          <span
+                            key={n.sequence_id}
+                            className={`rounded-md px-2 py-0.5 text-xs ${
+                              manquante ? 'bg-red-50 font-semibold text-red-600' : 'bg-navy-50 text-navy-500'
+                            }`}
+                            title={manquante ? t('parentNotes.note_manquante') : n.libelle}
+                          >
+                            {n.libelle} : {n.appreciation ? (n.appreciation.emoji ?? n.appreciation.label_fr) : (n.valeur ?? n.total ?? '—')}
+                          </span>
+                        )
+                      })}
+                    </div>
                   </div>
-                </div>
-              ))}
+                )
+              })}
             </div>
           )}
         </div>

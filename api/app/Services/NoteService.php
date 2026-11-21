@@ -6,6 +6,7 @@ use App\Imports\NoteImport;
 use App\Models\ClasseMatiere;
 use App\Models\Eleve;
 use App\Models\Note;
+use App\Models\NoteAutorisation;
 use App\Models\ObservationEvaluation;
 use App\Models\Sequence;
 use App\Models\User;
@@ -195,24 +196,145 @@ class NoteService extends BaseService
         });
     }
 
+    /**
+     * Qui a accès en lecture à cette affectation (consultation, export,
+     * modèle d'import) au-delà du simple `notes.view` : l'enseignant assigné,
+     * ou la direction en supervision. Ce bypass de lecture n'autorise rien en
+     * écriture — {@see estEnseignantAssigne()} et {@see peutModifierSequence()}
+     * s'en chargent séparément, sans lui.
+     */
     public function peutSaisir(User $user, ClasseMatiere $classeMatiere): bool
     {
         if ($user->hasAnyRole(['super_admin', 'admin_ecole', 'admin_college', 'censeur_sg'])) {
             return true;
         }
 
+        return $this->estEnseignantAssigne($user, $classeMatiere);
+    }
+
+    /**
+     * Est-ce littéralement l'enseignant assigné à cette matière — sans le
+     * bypass de supervision de {@see peutSaisir()}. C'est la seule personne
+     * habilitée à y écrire des notes : la direction (admin_ecole,
+     * admin_college, censeur_sg) ne les modifie plus à sa place, elle lui
+     * accorde au besoin une dérogation ({@see accorderAutorisation()}). Seul
+     * `super_admin` garde un accès direct en écriture, pour le support
+     * technique.
+     */
+    public function estEnseignantAssigne(User $user, ClasseMatiere $classeMatiere): bool
+    {
+        if ($user->hasRole('super_admin')) {
+            return true;
+        }
+
         return $user->personnel && $classeMatiere->personnel_id === $user->personnel->id;
+    }
+
+    /**
+     * Au-delà d'être l'enseignant assigné ({@see estEnseignantAssigne()}),
+     * peut-il encore écrire sur CETTE séquence ? Oui tant qu'il reste des
+     * notes manquantes — la saisie initiale n'est jamais bloquée. Une fois la
+     * séquence complète, seule une dérogation accordée par la direction pour
+     * cette matière et cette séquence précises rouvre la saisie — et se
+     * consomme à cet usage ({@see consommerAutorisation()}).
+     */
+    public function peutModifierSequence(User $user, ClasseMatiere $classeMatiere, int $sequenceId): bool
+    {
+        if ($user->hasRole('super_admin')) {
+            return true;
+        }
+
+        if (! $this->estEnseignantAssigne($user, $classeMatiere)) {
+            return false;
+        }
+
+        $remplissage = $this->remplissage($classeMatiere, $sequenceId);
+
+        // Rien d'attendu (classe sans élève inscrit sur l'année active) :
+        // il n'y a rien à considérer « complet », donc rien à verrouiller.
+        if ($remplissage['attendues'] === 0 || $remplissage['manquantes'] > 0) {
+            return true;
+        }
+
+        return NoteAutorisation::where('classe_matiere_id', $classeMatiere->id)
+            ->where('sequence_id', $sequenceId)
+            ->where('personnel_id', $user->personnel->id)
+            ->whereNull('consommee_le')
+            ->exists();
+    }
+
+    /**
+     * Consomme la dérogation ayant permis cette ressaisie — à appeler après
+     * un enregistrement réussi sur une séquence déjà complète. Sans effet si
+     * aucune dérogation active n'existe (saisie normale, séquence pas encore
+     * complète) : rien à consommer dans ce cas.
+     */
+    public function consommerAutorisation(ClasseMatiere $classeMatiere, int $sequenceId, int $personnelId): void
+    {
+        NoteAutorisation::where('classe_matiere_id', $classeMatiere->id)
+            ->where('sequence_id', $sequenceId)
+            ->where('personnel_id', $personnelId)
+            ->whereNull('consommee_le')
+            ->latest('id')
+            ->first()
+            ?->update(['consommee_le' => now()]);
+    }
+
+    /**
+     * La direction accorde la dérogation — elle ne modifie jamais les notes
+     * elle-même. Toujours au bénéfice de l'enseignant assigné à l'affectation,
+     * jamais d'un tiers de son choix.
+     */
+    public function accorderAutorisation(ClasseMatiere $classeMatiere, Sequence $sequence, User $accordeePar): NoteAutorisation
+    {
+        abort_if($classeMatiere->personnel_id === null, 422, "Cette matière n'a pas d'enseignant assigné.");
+
+        return NoteAutorisation::create([
+            'classe_matiere_id' => $classeMatiere->id,
+            'sequence_id' => $sequence->id,
+            'personnel_id' => $classeMatiere->personnel_id,
+            'accordee_par_id' => $accordeePar->id,
+        ]);
+    }
+
+    /**
+     * Volume de saisie d'une affectation pour une séquence : une note
+     * attendue par élève actif, celles déjà saisies, et le reste à faire.
+     *
+     * Le compte de ce qui manque, et pas seulement le taux, parce que
+     * l'écran « Mes notes » du mobile le montre tel quel à l'enseignant :
+     * « 12 à saisir » lui dit quoi faire, « 65 % » le lui laisse calculer.
+     *
+     * @return array{attendues:int, saisies:int, manquantes:int}
+     */
+    public function remplissage(ClasseMatiere $classeMatiere, int $sequenceId): array
+    {
+        $attendues = $classeMatiere->classe->eleves()->where('statut', 'actif')->inscritAnneeActive()->count();
+
+        // Scopé aux mêmes élèves que le dénominateur : sinon la note d'un
+        // élève parti compterait sans qu'il compte, et le reste à saisir
+        // passerait sous le vrai chiffre (cf. MoyenneService::tauxRemplissage).
+        $saisies = $attendues === 0 ? 0 : Note::where('classe_matiere_id', $classeMatiere->id)
+            ->where('sequence_id', $sequenceId)
+            ->where('composante', 'unique')
+            ->whereNotNull('valeur')
+            ->whereHas('eleve', fn ($q) => $q->where('statut', 'actif')->inscritAnneeActive())
+            ->count();
+
+        $saisies = min($saisies, $attendues);
+
+        return [
+            'attendues' => $attendues,
+            'saisies' => $saisies,
+            'manquantes' => $attendues - $saisies,
+        ];
     }
 
     /** Part des élèves actifs de la classe ayant déjà une note pour cette séquence. */
     public function tauxRemplissage(ClasseMatiere $classeMatiere, int $sequenceId): int
     {
-        $grille = $this->grille($classeMatiere, $sequenceId);
+        ['attendues' => $attendues, 'saisies' => $saisies] = $this->remplissage($classeMatiere, $sequenceId);
 
-        if ($grille->isEmpty()) {
-            return 0;
-        }
-
-        return (int) round($grille->filter(fn (array $ligne) => $ligne['valeur'] !== null)->count() / $grille->count() * 100);
+        return $attendues === 0 ? 0 : (int) round($saisies / $attendues * 100);
     }
 }

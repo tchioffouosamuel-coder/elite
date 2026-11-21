@@ -5,11 +5,13 @@ namespace Tests\Feature;
 use App\Models\AnneeScolaire;
 use App\Models\Classe;
 use App\Models\ClasseMatiere;
+use App\Models\DossierScolarite;
 use App\Models\Eleve;
 use App\Models\Matiere;
 use App\Models\Note;
 use App\Models\School;
 use App\Models\Sequence;
+use App\Models\Setting;
 use App\Models\Trimestre;
 use App\Models\Tuteur;
 use App\Models\User;
@@ -28,6 +30,8 @@ class ParentNotesSequenceTest extends TestCase
     use RefreshDatabase;
 
     private School $school;
+
+    private AnneeScolaire $annee;
 
     private Classe $classe;
 
@@ -50,12 +54,12 @@ class ParentNotesSequenceTest extends TestCase
         Permission::firstOrCreate(['name' => 'notes.view', 'guard_name' => 'web']);
 
         $this->school = School::create(['name' => 'Elites Tech', 'code' => 'ET', 'type' => 'secondaire', 'is_active' => true]);
-        $annee = AnneeScolaire::create([
+        $this->annee = AnneeScolaire::create([
             'school_id' => $this->school->id, 'libelle' => '2026-2027',
             'date_debut' => '2026-09-01', 'date_fin' => '2027-07-15', 'is_active' => true,
         ]);
         $trimestre = Trimestre::create([
-            'annee_scolaire_id' => $annee->id, 'libelle' => 'Trimestre 1', 'ordre' => 1,
+            'annee_scolaire_id' => $this->annee->id, 'libelle' => 'Trimestre 1', 'ordre' => 1,
             'date_debut' => '2026-09-01', 'date_fin' => '2026-12-19', 'is_active' => true,
         ]);
         $this->sequence1 = Sequence::create(['trimestre_id' => $trimestre->id, 'libelle' => 'Séquence 1', 'ordre' => 1]);
@@ -133,5 +137,55 @@ class ParentNotesSequenceTest extends TestCase
         $this->actingAs($this->userParent, 'sanctum')
             ->getJson("/api/v1/parent/enfants/{$autreEleve->id}/notes")
             ->assertNotFound();
+    }
+
+    public function test_sans_seuil_configure_les_notes_restent_visibles_meme_impayees(): void
+    {
+        DossierScolarite::create([
+            'school_id' => $this->school->id, 'annee_scolaire_id' => $this->annee->id,
+            'eleve_id' => $this->eleve->id, 'montant_scolarite' => 300000,
+        ]);
+        Note::create(['eleve_id' => $this->eleve->id, 'classe_matiere_id' => $this->maths->id, 'sequence_id' => $this->sequence1->id, 'valeur' => 12]);
+
+        $this->actingAs($this->userParent, 'sanctum')
+            ->getJson("/api/v1/parent/enfants/{$this->eleve->id}/notes")
+            ->assertOk()
+            ->assertJsonMissing(['bloque' => true])
+            ->assertJsonPath('data.matieres.0.tendance', null);
+    }
+
+    public function test_un_arriere_au_dela_du_seuil_masque_les_notes(): void
+    {
+        Setting::set($this->school->id, 'seuil_blocage_notes', 100000);
+        DossierScolarite::create([
+            'school_id' => $this->school->id, 'annee_scolaire_id' => $this->annee->id,
+            'eleve_id' => $this->eleve->id, 'montant_scolarite' => 300000,
+        ]);
+        Note::create(['eleve_id' => $this->eleve->id, 'classe_matiere_id' => $this->maths->id, 'sequence_id' => $this->sequence1->id, 'valeur' => 12]);
+
+        $reponse = $this->actingAs($this->userParent, 'sanctum')
+            ->getJson("/api/v1/parent/enfants/{$this->eleve->id}/notes")
+            ->assertOk();
+
+        $this->assertTrue($reponse->json('data.bloque'));
+        $this->assertEquals(300000, $reponse->json('data.reste_a_payer'));
+        $this->assertArrayNotHasKey('matieres', $reponse->json('data'));
+    }
+
+    public function test_un_arriere_sous_le_seuil_laisse_les_notes_visibles(): void
+    {
+        Setting::set($this->school->id, 'seuil_blocage_notes', 100000);
+        DossierScolarite::create([
+            'school_id' => $this->school->id, 'annee_scolaire_id' => $this->annee->id,
+            'eleve_id' => $this->eleve->id, 'montant_scolarite' => 50000,
+        ]);
+        Note::create(['eleve_id' => $this->eleve->id, 'classe_matiere_id' => $this->maths->id, 'sequence_id' => $this->sequence1->id, 'valeur' => 12]);
+
+        $reponse = $this->actingAs($this->userParent, 'sanctum')
+            ->getJson("/api/v1/parent/enfants/{$this->eleve->id}/notes")
+            ->assertOk();
+
+        $this->assertNotTrue($reponse->json('data.bloque'));
+        $this->assertNotEmpty($reponse->json('data.matieres'));
     }
 }

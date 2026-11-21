@@ -58,7 +58,7 @@ export function ClasseTabs({ classe }: { classe: Classe }) {
       {tab === 'eleves' && <ElevesTab classeId={classeId} ecoleType={classe.school?.type} />}
       {tab === 'notes' && (estSecondaire ? <NotesTab classeId={classeId} /> : <NotesPrimaireTab classeId={classeId} />)}
       {tab === 'absences' && peutVoirDiscipline && <AbsencesTab classeId={classeId} ecoleType={classe.school?.type} />}
-      {tab === 'resultats' && <ResultatsTab classeId={classeId} />}
+      {tab === 'resultats' && <ResultatsTab classeId={classeId} ecoleType={classe.school?.type} />}
       {tab === 'responsables' && estSecondaire && !estEnseignant && <ResponsablesTab classeId={classeId} />}
     </div>
   )

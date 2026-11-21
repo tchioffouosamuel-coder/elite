@@ -6,7 +6,6 @@ use App\Models\Classe;
 use App\Models\ClasseCompetence;
 use App\Models\ClasseMatiere;
 use App\Models\Matiere;
-use App\Models\Note;
 use App\Models\Sequence;
 use App\Support\Progression\ResolveurFicheProgression;
 use Illuminate\Support\Carbon;
@@ -36,6 +35,17 @@ use Illuminate\Support\Collection;
  */
 class SuiviSaisiesService
 {
+    /**
+     * Le remplissage se compte au même endroit que pour l'enseignant lui-même
+     * ({@see NoteService::remplissage()}, {@see NotePrimaireService::remplissage()}) :
+     * la direction et lui doivent lire le même reste à saisir, sinon l'un
+     * relance l'autre sur un chiffre qu'il ne voit pas.
+     */
+    public function __construct(
+        private readonly NoteService $notes,
+        private readonly NotePrimaireService $notesPrimaire,
+    ) {}
+
     /**
      * Première séquence du trimestre actif de l'école — faute d'un marqueur
      * `is_active` propre à `Sequence`, c'est elle qui fait référence partout
@@ -83,13 +93,10 @@ class SuiviSaisiesService
             ->with('matiere', 'enseignant')
             ->get()
             ->map(function (ClasseMatiere $cm) use ($classe, $sequence) {
-                $effectif = $classe->eleves()->where('statut', 'actif')->inscritAnneeActive()->count();
-                $attendues = $effectif; // une seule composante ('unique') au secondaire
-                $saisies = Note::where('classe_matiere_id', $cm->id)
-                    ->where('sequence_id', $sequence->id)
-                    ->where('composante', 'unique')
-                    ->whereNotNull('valeur')
-                    ->count();
+                // Une seule composante ('unique') au secondaire : une note
+                // attendue par élève actif.
+                ['attendues' => $attendues, 'saisies' => $saisies, 'manquantes' => $manquantes]
+                    = $this->notes->remplissage($cm, $sequence->id);
 
                 $lecons = $this->lecons($cm, $sequence);
 
@@ -102,6 +109,9 @@ class SuiviSaisiesService
                     'enseignant' => $cm->enseignant?->nom_complet ?? '—',
                     'notes_attendues' => $attendues,
                     'notes_saisies' => $saisies,
+                    // Ce qu'il reste à faire, et pas seulement où l'on en est :
+                    // c'est ce chiffre que la direction relance tel quel.
+                    'notes_manquantes' => $manquantes,
                     'notes_taux' => $attendues > 0 ? round($saisies / $attendues * 100, 1) : 0.0,
                     ...$lecons,
                 ];
@@ -120,16 +130,10 @@ class SuiviSaisiesService
                 fn (ClasseCompetence $cc) => Matiere::where('competence_id', $cc->competence_id)->where('id', $matiereId)->exists()
             ))
             ->map(function (ClasseCompetence $cc) use ($classe, $sequence) {
-                $effectif = $classe->eleves()->where('statut', 'actif')->inscritAnneeActive()->count();
-                $maternelle = (bool) $classe->school?->estMaternelle();
-                $volets = count($cc->voletsNotes());
-                $attendues = $effectif * max($volets, 1);
-
-                $saisies = Note::where('classe_competence_id', $cc->id)
-                    ->where('sequence_id', $sequence->id)
-                    ->get()
-                    ->filter(fn (Note $n) => $maternelle ? $n->appreciation_id !== null : $n->valeur !== null)
-                    ->count();
+                // Un volet noté par élève actif, compté par le service du
+                // primaire lui-même (appréciations de maternelle comprises).
+                ['attendues' => $attendues, 'saisies' => $saisies, 'manquantes' => $manquantes]
+                    = $this->notesPrimaire->remplissage($cc, $sequence);
 
                 $cmIds = ClasseMatiere::where('classe_id', $classe->id)
                     ->whereIn('matiere_id', Matiere::where('competence_id', $cc->competence_id)->pluck('id'))
@@ -155,6 +159,7 @@ class SuiviSaisiesService
                         ?? $cc->enseignant?->nom_complet ?? '—',
                     'notes_attendues' => $attendues,
                     'notes_saisies' => $saisies,
+                    'notes_manquantes' => $manquantes,
                     'notes_taux' => $attendues > 0 ? round($saisies / $attendues * 100, 1) : 0.0,
                     ...$lecons,
                 ];

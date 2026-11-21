@@ -27,6 +27,8 @@ export function StatutFinancierCard({ eleveId }: { eleveId: number }) {
     queryFn: () => fetchDossier(eleveId),
   })
 
+  const peutVoirMontants = can('finance.view')
+
   return (
     <Card>
       <div className="mb-4 flex items-center justify-between">
@@ -39,6 +41,8 @@ export function StatutFinancierCard({ eleveId }: { eleveId: number }) {
 
       {isLoading || !dossier ? (
         <Spinner />
+      ) : !peutVoirMontants ? (
+        <p className="text-sm text-navy-400">{t('eleves.financier.montants_masques')}</p>
       ) : (
         <>
           <div className="mb-4 grid grid-cols-2 gap-4 sm:grid-cols-4">

@@ -9,6 +9,8 @@ use Maatwebsite\Excel\Concerns\FromArray;
 use Maatwebsite\Excel\Concerns\WithColumnWidths;
 use Maatwebsite\Excel\Concerns\WithStyles;
 use Maatwebsite\Excel\Concerns\WithTitle;
+use PhpOffice\PhpSpreadsheet\Cell\Coordinate;
+use PhpOffice\PhpSpreadsheet\Style\Fill;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 
 /**
@@ -48,17 +50,17 @@ class ProgressionModeleMatiereSheet implements FromArray, WithColumnWidths, With
 
         $lignes = [
             ['Fiche de progression — Scheme of Work'],
-            ['School', $cm->classe->school->name, 'Teacher', $enseignant],
+            ['École / School', $cm->classe->school->name, 'Enseignant / Teacher', $enseignant],
         ];
 
         if ($this->cycle === 'secondaire') {
-            $lignes[] = ['Department', $cm->matiere->departement?->nom ?? '—', 'Specialty', $cm->specialite ?? '—'];
-            $lignes[] = ['Class', $cm->classe->nom, 'Module / Competency', $cm->module_competence ?? '—'];
+            $lignes[] = ['Département / Department', $cm->matiere->departement?->nom ?? '—', 'Spécialité / Specialty', $cm->specialite ?? '—'];
+            $lignes[] = ['Classe / Class', $cm->classe->nom, 'Module / Compétence', $cm->module_competence ?? '—'];
         } else {
-            $lignes[] = ['Class', $cm->classe->nom, 'Subject', $cm->matiere->nom];
+            $lignes[] = ['Classe / Class', $cm->classe->nom, 'Matière / Subject', $cm->matiere->nom];
         }
 
-        $lignes[] = ['Academic Year', $this->anneeScolaire ?? '—', 'Term', 'Année scolaire complète'];
+        $lignes[] = ['Année scolaire / Academic Year', $this->anneeScolaire ?? '—', 'Période / Term', 'Année scolaire complète'];
         $lignes[] = ['Une ligne = une leçon. One row = one lesson.'];
         // [null] et non [] : Laravel Excel interprète un tableau totalement
         // vide comme « aucune ligne » (ArrayHelper::hasMultipleRows), ce qui
@@ -82,12 +84,12 @@ class ProgressionModeleMatiereSheet implements FromArray, WithColumnWidths, With
     {
         $ligneEntete = ProgressionGabaritColonnes::ligneEntete($this->cycle);
         $nbColonnes = count(ProgressionGabaritColonnes::pour($this->cycle));
-        $derniereColonne = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($nbColonnes);
+        $derniereColonne = Coordinate::stringFromColumnIndex($nbColonnes);
 
         $sheet->getStyle('A1')->getFont()->setBold(true)->setSize(13);
         $sheet->getStyle("A{$ligneEntete}:{$derniereColonne}{$ligneEntete}")->getFont()->setBold(true);
         $sheet->getStyle("A{$ligneEntete}:{$derniereColonne}{$ligneEntete}")
-            ->getFill()->setFillType(\PhpOffice\PhpSpreadsheet\Style\Fill::FILL_SOLID)->getStartColor()->setRGB('E8E4DA');
+            ->getFill()->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB('E8E4DA');
 
         return [];
     }

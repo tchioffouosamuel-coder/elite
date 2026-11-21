@@ -53,17 +53,41 @@ class ProgressionService extends BaseService
      *
      * @return array{lecons: list<array{id:int, titre:string, traitee:bool}>, derniere_lecon_id: ?int}
      */
+    /**
+     * Jour où la leçon a été validée, `null` tant qu'elle ne l'est pas —
+     * jamais une date sur une leçon non faite, c'est ce qui distingue « vu le
+     * 12/11 » de « prévu » pour la famille comme pour l'enseignant.
+     *
+     * La validation d'un cours inscrit la date de la séance dans
+     * `date_realisee` ({@see MaJourneeService::validerSeance()}) ;
+     * les validations antérieures à cette règle n'ont que leur séance, d'où
+     * le repli sur la date de la première séance qui a couvert la leçon.
+     */
+    public static function dateValidation(ProgressionItem $lecon): ?string
+    {
+        $traitee = $lecon->seances_count ?? $lecon->seances->count();
+
+        if ($traitee < 1) {
+            return null;
+        }
+
+        return $lecon->date_realisee?->toDateString()
+            ?? $lecon->seances->min('date_seance')?->toDateString();
+    }
+
     public function programmeParent(ClasseMatiere $classeMatiere): array
     {
         $lecons = ResolveurFicheProgression::itemsScope($classeMatiere)
             ->where('type', 'lecon')
             ->withCount('seances')
+            ->with('seances:id,date_seance')
             ->orderBy('ordre')->orderBy('id')
             ->get()
             ->map(fn (ProgressionItem $item) => [
                 'id' => $item->id,
                 'titre' => $item->titre,
                 'traitee' => $item->seances_count > 0,
+                'date_validation' => self::dateValidation($item),
             ]);
 
         $derniereTraitee = $lecons->filter(fn (array $l) => $l['traitee'])->last();
@@ -106,7 +130,7 @@ class ProgressionService extends BaseService
             ->flatMap(fn (ClasseMatiere $cm) => ResolveurFicheProgression::itemsScope($cm)
                 ->lecons()
                 ->whereBetween('date_prevue', [$debut->toDateString(), $fin->toDateString()])
-                ->with('classeMatiere.matiere', 'matiere')
+                ->with('classeMatiere.matiere', 'matiere', 'seances:id,date_seance')
                 ->withCount('seances')
                 ->get()
                 ->each(fn (ProgressionItem $item) => $item->setAttribute('_matiere_nom', $item->classeMatiere?->matiere->nom ?? $item->matiere?->nom)))
@@ -127,6 +151,7 @@ class ProgressionService extends BaseService
                         'titre' => $l->titre,
                         'date_prevue' => $l->date_prevue->toDateString(),
                         'traitee' => $l->seances_count > 0,
+                        'date_validation' => self::dateValidation($l),
                     ])
                     ->sortBy('date_prevue')
                     ->values()

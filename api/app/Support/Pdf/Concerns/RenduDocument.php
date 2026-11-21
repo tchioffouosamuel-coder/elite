@@ -4,6 +4,7 @@ namespace App\Support\Pdf\Concerns;
 
 use App\Models\School;
 use App\Services\VisaComposeService;
+use App\Support\LangueDocument;
 use App\Support\Pdf\EnTeteHtml;
 
 /**
@@ -23,6 +24,79 @@ trait RenduDocument
     protected const LOGO_MAX_LARGEUR_MM = 30.0;
 
     protected const LOGO_MAX_HAUTEUR_MM = 18.0;
+
+    /**
+     * Quand vrai, l'anglais est écrit en premier et le français en second sur
+     * tous les libellés bilingues du document ({@see bi()}, {@see biEmpile()},
+     * {@see biTitre()}). Positionné par le générateur à partir du
+     * sous-système de la classe (cf. {@see LangueDocument}).
+     */
+    protected bool $anglaisDAbord = false;
+
+    /**
+     * Les deux langues dans l'ordre de lecture du document : la langue
+     * d'instruction d'abord, l'autre ensuite.
+     *
+     * @return array{0: string, 1: string}
+     */
+    protected function langues(string $fr, string $en): array
+    {
+        return $this->anglaisDAbord ? [$en, $fr] : [$fr, $en];
+    }
+
+    /**
+     * Libellé bilingue en ligne : « Classe / Class ». La couleur distingue la
+     * seconde langue sans la hiérarchiser — c'est la POSITION qui porte la
+     * langue d'instruction, pas la mise en forme, qui reste identique d'un
+     * sous-système à l'autre.
+     */
+    protected function bi(string $fr, string $en, ?string $couleur = null): string
+    {
+        [$premier, $second] = $this->langues($fr, $en);
+
+        return $this->e($premier).' <span style="color:'.($couleur ?? self::ACCENT).';">/ '.$this->e($second).'</span>';
+    }
+
+    /** Variante empilée pour les en-têtes de colonnes, trop étroites pour une seule ligne. */
+    protected function biEmpile(string $fr, string $en, ?string $couleur = null): string
+    {
+        [$premier, $second] = $this->langues($fr, $en);
+
+        return $this->e($premier).'<br><span style="color:'.($couleur ?? self::ARDOISE).';">'.$this->e($second).'</span>';
+    }
+
+    /** Variante compacte, sans espace autour de la barre : « Moy/Av » dans une colonne étroite. */
+    protected function biCompact(string $fr, string $en, ?string $couleur = null): string
+    {
+        [$premier, $second] = $this->langues($fr, $en);
+
+        return $this->e($premier).'<span style="color:'.($couleur ?? self::ARDOISE).';">/'.$this->e($second).'</span>';
+    }
+
+    /**
+     * Valeur ou légende dans la seule langue du document, là où les libellés
+     * de gabarit en portent deux.
+     *
+     * Un libellé nomme une case et vaut pour les deux lecteurs : il s'écrit
+     * donc en français ET en anglais. Une valeur, elle, remplit la case —
+     * « Passant(e) », « Félicitations », la glose des codes d'appréciation :
+     * la redoubler doublerait la largeur d'une cellule déjà étroite, ou la
+     * longueur d'une ligne déjà pleine, sans rien apprendre à personne.
+     * Elle suit donc la langue d'instruction de la classe, et elle seule.
+     */
+    protected function valeur(string $fr, string $en): string
+    {
+        return $this->langues($fr, $en)[0];
+    }
+
+    /** Titre du document sur deux lignes : la première reprend le style accentué `.titre`. */
+    protected function biTitre(string $fr, string $en): string
+    {
+        [$premier, $second] = $this->langues($fr, $en);
+
+        return '<span class="titre">'.$this->e($premier).'</span><br>'
+            .'<span class="titre-en">'.$this->e($second).'</span>';
+    }
 
     protected function e(?string $valeur): string
     {
@@ -45,7 +119,7 @@ trait RenduDocument
             return null;
         }
 
-        $complet = storage_path('app/public/' . ltrim($path, '/'));
+        $complet = storage_path('app/public/'.ltrim($path, '/'));
 
         return is_file($complet) ? $complet : null;
     }
@@ -97,7 +171,7 @@ trait RenduDocument
     protected function monogramme(School $school): string
     {
         $mots = preg_split('/\s+/', trim((string) $school->name)) ?: [];
-        $lettres = array_map(static fn(string $mot) => mb_substr($mot, 0, 1), array_slice($mots, 0, 3));
+        $lettres = array_map(static fn (string $mot) => mb_substr($mot, 0, 1), array_slice($mots, 0, 3));
 
         return mb_strtoupper(implode('', $lettres));
     }
@@ -106,23 +180,23 @@ trait RenduDocument
     protected function stylesBase(): string
     {
         return 'body{font-family:montserrat,sans-serif;font-size:3.2mm;margin:0;padding:0;color:#333}'
-            . 'table{width:100%;border-collapse:collapse;margin-top:4px;margin-bottom:6px}'
-            . 'th,td{border:0.5px solid #bdc3c7;text-align:center;padding:1px}'
-            . 'th{background-color:' . self::ACCENT . ';color:#fff;font-weight:bold;font-size:2.6mm}'
-            . '.header-table{width:100%;table-layout:fixed;margin-bottom:6px}'
-            . '.header-table td{text-align:center;vertical-align:top;border:none;font-size:2.5mm}'
-            . '.lh-1{line-height:1.25}'
-            . '.no-border,.no-border td,.no-border tr{border:none!important}'
-            . '.titre{color:' . self::ACCENT . ';text-transform:uppercase;font-weight:bold;font-size:3.8mm}'
+            .'table{width:100%;border-collapse:collapse;margin-top:4px;margin-bottom:6px}'
+            .'th,td{border:0.5px solid #bdc3c7;text-align:center;padding:1px}'
+            .'th{background-color:'.self::ACCENT.';color:#fff;font-weight:bold;font-size:2.6mm}'
+            .'.header-table{width:100%;table-layout:fixed;margin-bottom:6px}'
+            .'.header-table td{text-align:center;vertical-align:top;border:none;font-size:2.5mm}'
+            .'.lh-1{line-height:1.25}'
+            .'.no-border,.no-border td,.no-border tr{border:none!important}'
+            .'.titre{color:'.self::ACCENT.';text-transform:uppercase;font-weight:bold;font-size:3.8mm}'
             // Même poids et même taille que le titre français : seule la couleur
             // distingue les deux langues, pour éviter qu'un texte anglais en
             // italique/allégé ne soit perçu comme secondaire.
-            . '.titre-en{color:' . self::ARDOISE . ';text-transform:uppercase;font-weight:bold;font-size:3.8mm}'
-            . '.left{text-align:left!important}'
-            . '.value{font-weight:bold;color:#000}'
-            . '.mini{font-size:2.2mm}'
-            . '.legende{font-size:2.1mm;text-align:center;display:block}'
-            . '.rouge{color:#ac3527;font-weight:bold}';
+            .'.titre-en{color:'.self::ARDOISE.';text-transform:uppercase;font-weight:bold;font-size:3.8mm}'
+            .'.left{text-align:left!important}'
+            .'.value{font-weight:bold;color:#000}'
+            .'.mini{font-size:2.2mm}'
+            .'.legende{font-size:2.1mm;text-align:center;display:block}'
+            .'.rouge{color:#ac3527;font-weight:bold}';
     }
 
     /** En-tête FR/EN de l'établissement, saisi via l'éditeur riche ; replie sur le nom si vide. */
@@ -139,7 +213,7 @@ trait RenduDocument
         $ville = trim(explode(',', (string) $school->address)[0] ?? '');
         $visa = (new VisaComposeService)->chemin($school);
         $celluleVisa = $visa !== null
-            ? '<br><img src="' . $this->e($visa) . '" style="height:46px;">'
+            ? '<br><img src="'.$this->e($visa).'" style="height:46px;">'
             : '<br><br><br><br>';
 
         return '<table class="no-border" style="margin-top:8mm;"><tr>'
@@ -160,14 +234,14 @@ trait RenduDocument
             ? (function () use ($logo) {
                 $taille = $this->tailleLogo($logo);
 
-                return '<img src="' . $this->e($logo) . '" style="width:' . $taille['largeur'] . 'mm;height:' . $taille['hauteur'] . 'mm;">';
+                return '<img src="'.$this->e($logo).'" style="width:'.$taille['largeur'].'mm;height:'.$taille['hauteur'].'mm;">';
             })()
-            : '<div class="value" style="font-size:5mm;color:' . self::ACCENT . ';">' . $this->e($this->monogramme($school)) . '</div>';
+            : '<div class="value" style="font-size:5mm;color:'.self::ACCENT.';">'.$this->e($this->monogramme($school)).'</div>';
 
         return '<table class="header-table"><tr>'
-            . '<td style="width:40%;"><div class="lh-1">' . $this->texteEnTete($school->header_fr, $school->name) . '</div></td>'
-            . '<td style="width:20%;">' . $celluleLogo . '</td>'
-            . '<td style="width:40%;"><div class="lh-1">' . $this->texteEnTete($school->header_en, $school->name) . '</div></td>'
-            . '</tr></table>';
+            .'<td style="width:40%;"><div class="lh-1">'.$this->texteEnTete($school->header_fr, $school->name).'</div></td>'
+            .'<td style="width:20%;">'.$celluleLogo.'</td>'
+            .'<td style="width:40%;"><div class="lh-1">'.$this->texteEnTete($school->header_en, $school->name).'</div></td>'
+            .'</tr></table>';
     }
 }

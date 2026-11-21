@@ -5,18 +5,20 @@ namespace Tests\Feature;
 use App\Models\AnneeScolaire;
 use App\Models\Classe;
 use App\Models\ClasseMatiere;
-use App\Models\EmploiDuTemps;
 use App\Models\Eleve;
+use App\Models\EmploiDuTemps;
 use App\Models\FonctionReferentiel;
 use App\Models\Matiere;
 use App\Models\NotificationInterne;
 use App\Models\Personnel;
-use App\Models\ProgressionItem;
 use App\Models\ProgressionColonne;
+use App\Models\ProgressionItem;
 use App\Models\School;
 use App\Models\Seance;
 use App\Models\Trimestre;
 use App\Models\User;
+use App\Services\MaJourneeService;
+use App\Services\ProgressionService;
 use App\Support\CataloguePermissions;
 use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -152,6 +154,47 @@ class MaJourneeValidationLeconTest extends TestCase
         $this->assertSame($this->admin->id, $this->validePar($this->lecons[0]));
     }
 
+    /**
+     * Une leçon validée porte la date du jour où elle l'a été, une leçon
+     * encore à faire n'en porte aucune — c'est ce que lisent l'enseignant
+     * (« Ma journée ») et la famille (leçons de la semaine).
+     */
+    public function test_seule_une_lecon_validee_porte_une_date_de_validation(): void
+    {
+        $this->valider($this->prof, [$this->lecons[0]->id])
+            ->assertOk()
+            ->assertJsonPath('data.lecons.0.date_validation', now()->toDateString())
+            ->assertJsonPath('data.lecons.1.date_validation', null);
+
+        // Et la famille voit la même date sur le programme de la matière.
+        $this->assertSame(
+            now()->toDateString(),
+            ProgressionService::dateValidation(
+                $this->lecons[0]->fresh()->loadCount('seances')->load('seances:id,date_seance')
+            ),
+        );
+        $this->assertNull(
+            ProgressionService::dateValidation(
+                $this->lecons[1]->fresh()->loadCount('seances')->load('seances:id,date_seance')
+            ),
+        );
+    }
+
+    /**
+     * Validation d'avant la règle « Date Taught suit la séance » : la leçon
+     * n'a que sa séance, et c'est elle qui donne la date — plutôt que rien,
+     * qui la ferait passer pour non validée.
+     */
+    public function test_une_validation_ancienne_sans_date_realisee_retombe_sur_la_seance(): void
+    {
+        $this->valider($this->prof, [$this->lecons[0]->id])->assertOk();
+        $this->lecons[0]->update(['date_realisee' => null]);
+
+        $lecon = $this->lecons[0]->fresh()->loadCount('seances')->load('seances:id,date_seance');
+
+        $this->assertSame(now()->toDateString(), ProgressionService::dateValidation($lecon));
+    }
+
     public function test_une_correction_de_l_admin_ne_s_approprie_pas_la_validation_du_prof(): void
     {
         $this->valider($this->prof, [$this->lecons[0]->id])->assertOk();
@@ -276,7 +319,7 @@ class MaJourneeValidationLeconTest extends TestCase
 
     public function test_l_appel_seul_ne_permet_pas_a_l_enseignant_de_valider_sans_lecon(): void
     {
-        $seance = app(\App\Services\MaJourneeService::class)->seanceDuJour($this->classeMatiere, now()->toDateString());
+        $seance = app(MaJourneeService::class)->seanceDuJour($this->classeMatiere, now()->toDateString());
         $eleve = Eleve::create([
             'school_id' => $this->school->id, 'classe_id' => $this->classeMatiere->classe_id,
             'nom_complet' => 'Élève test', 'sexe' => 'M', 'statut' => 'actif',

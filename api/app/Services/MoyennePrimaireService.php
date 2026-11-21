@@ -21,7 +21,7 @@ use Illuminate\Support\Collection;
  * - l'unité évaluée est la COMPÉTENCE, pas la matière : « Langue et
  *   communication » est ce que l'on note, la lecture et l'écriture ne sont que
  *   le contenu qu'elle recouvre ; le barème et les volets, eux, sont réglés
- *   sur son attribution à la classe ({@see \App\Models\ClasseCompetence}) ;
+ *   sur son attribution à la classe ({@see ClasseCompetence}) ;
  * - chaque compétence est évaluée sur trois volets (oral, écrit, savoir-être),
  *   plus un volet pratique pour celles qui s'y prêtent ;
  * - le total d'une séquence est la SOMME des volets de cette séquence
@@ -330,7 +330,9 @@ class MoyennePrimaireService extends BaseService
         $eleves = Eleve::forSchool($schoolId)->where('statut', 'actif')->inscritAnneeActive()
             ->when($classeId, fn ($q, $id) => $q->where('classe_id', $id))
             ->when($sousSystemeId, fn ($q, $id) => $q->whereHas('classe', fn ($qq) => $qq->where('sous_systeme_id', $id)))
-            ->with('classe')
+            // L'école est lue sur chaque ligne d'un palmarès de complexe
+            // (plusieurs établissements dans le même tableau).
+            ->with('classe.school')
             ->get();
 
         return $eleves

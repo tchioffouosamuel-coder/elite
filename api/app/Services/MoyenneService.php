@@ -139,7 +139,7 @@ class MoyenneService extends BaseService
 
     /**
      * Moyenne annuelle : moyenne des moyennes trimestrielles renseignées —
-     * même calcul que {@see \App\Services\MoyennePrimaireService::moyenneAnnuelleEleve()},
+     * même calcul que {@see MoyennePrimaireService::moyenneAnnuelleEleve()},
      * sans compter les trimestres encore vides comme des zéros.
      */
     public function moyenneAnnuelleEleve(Eleve $eleve, int $anneeScolaireId): ?float
@@ -240,7 +240,9 @@ class MoyenneService extends BaseService
         $eleves = Eleve::forSchool($schoolId)->where('statut', 'actif')->inscritAnneeActive()
             ->when($classeId, fn ($q, $id) => $q->where('classe_id', $id))
             ->when($sousSystemeId, fn ($q, $id) => $q->whereHas('classe', fn ($qq) => $qq->where('sous_systeme_id', $id)))
-            ->with('classe')
+            // L'école est lue sur chaque ligne d'un palmarès de complexe
+            // (plusieurs établissements dans le même tableau).
+            ->with('classe.school')
             ->get();
 
         return $eleves

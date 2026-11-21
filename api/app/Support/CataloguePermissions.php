@@ -183,6 +183,7 @@ class CataloguePermissions
         'progression' => ['Progression et évaluations', 'Progress and assessments', [
             'progression.update' => ['Modifier les fiches de progression', 'Edit progress sheets'],
             'progression.import' => ['Importer les fiches de progression', 'Import progress sheets'],
+            'progression.saisir' => ['Remplir sa propre fiche de progression (modules, leçons, cartouche, colonnes)', "Fill in one's own progress sheet (modules, lessons, header, columns)"],
             'evaluations.create' => ['Programmer une évaluation', 'Schedule an assessment'],
             'evaluations.update' => ['Modifier une évaluation', 'Edit an assessment'],
             'evaluations.delete' => ['Supprimer une évaluation', 'Delete an assessment'],
@@ -190,6 +191,8 @@ class CataloguePermissions
         'notes' => ['Notes', 'Marks', [
             'notes.view' => ['Consulter les notes et les classements', 'View marks'],
             'notes.create' => ['Saisir et importer des notes', 'Enter marks'],
+            'notes.autoriser' => ["Autoriser un enseignant à ressaisir les notes d'une séquence déjà complète", 'Authorize a teacher to re-enter marks for a completed sequence'],
+            'notes.corriger' => ['Corriger les notes de toute une classe depuis la synthèse trimestrielle', "Correct a whole class's marks from the termly summary"],
         ]],
         'appel' => ['Appel', 'Attendance', [
             'appel.saisir' => ["Faire l'appel et déclarer les leçons traitées", 'Take attendance'],

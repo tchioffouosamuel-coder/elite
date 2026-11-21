@@ -5,7 +5,7 @@ import { ChevronRight, Repeat, Search } from 'lucide-react'
 import { fetchClasseMatieres, fetchTrimestresPourClasse } from '@/features/pedagogie/api'
 import { useAuthStore } from '@/shared/store/authStore'
 import { peutSaisirSequence } from '../saisieSequence'
-import { fetchGrilleNotes, sauvegarderNotes, fetchAppreciationsSequence, sauvegarderAppreciationsSequence } from '@/features/notes/api'
+import { fetchGrilleNotes, sauvegarderNotes, fetchAppreciationsSequence, sauvegarderAppreciationsSequence, autoriserModificationNotes } from '@/features/notes/api'
 import { Input, Select, Textarea } from '@/shared/ui/Field'
 import { Button } from '@/shared/ui/Button'
 import { succes, confirmer, erreur } from '@/shared/lib/alertes'
@@ -130,6 +130,8 @@ function NotesDetail({ classeId, classeMatiereId, matiere }: NotesDetailProps) {
   const { t } = useTranslation()
   const queryClient = useQueryClient()
   const user = useAuthStore((s) => s.user)
+  const can = useAuthStore((s) => s.can)
+  const [autorisationEnCours, setAutorisationEnCours] = useState(false)
 
   // valeurs[eleve_id][sequence_id] = texte saisi (chaîne vide = pas de note)
   const [valeurs, setValeurs] = useState<Record<number, Record<number, string>>>({})
@@ -280,6 +282,19 @@ function NotesDetail({ classeId, classeMatiereId, matiere }: NotesDetailProps) {
     succes(t('notes.reconduire_ok'))
   }
 
+  const autoriserModification = async () => {
+    if (sequenceImportId === '') return
+    setAutorisationEnCours(true)
+    try {
+      await autoriserModificationNotes(classeMatiereId, sequenceImportId)
+      succes(t('notes.autoriser_ok'))
+    } catch (err) {
+      erreur((err as ApiError).message)
+    } finally {
+      setAutorisationEnCours(false)
+    }
+  }
+
   const handleSave = async () => {
     if (sequencesEditables.length === 0 || notesInvalides) return
     setSubmitting(true)
@@ -355,6 +370,11 @@ function NotesDetail({ classeId, classeMatiereId, matiere }: NotesDetailProps) {
               queryClient.invalidateQueries({ queryKey: ['grille-notes', classeMatiereId, Number(sequenceImportId)] })
             }}
           />
+          {can('notes.autoriser') && (
+            <Button type="button" variant="secondary" onClick={autoriserModification} disabled={autorisationEnCours}>
+              {t('notes.autoriser')}
+            </Button>
+          )}
         </div>
       )}
 

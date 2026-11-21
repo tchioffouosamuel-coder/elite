@@ -11,6 +11,7 @@ import { Select } from '@/shared/ui/Field'
 import { Spinner, EmptyState } from '@/shared/ui/Feedback'
 import { ImportExportBar } from '@/shared/ui/ImportExportBar'
 import { useAuthStore } from '@/shared/store/authStore'
+import { ResteASaisirBadge } from './ResteASaisirBadge'
 
 /**
  * Point 17 de la punch-list : import/export des résultats par enseignant —
@@ -171,6 +172,7 @@ export function ImportExportEnseignantPage() {
                       <span className="block text-sm font-medium text-navy-800">{m.matiere}</span>
                       <span className="block text-xs text-navy-400">{m.classe}</span>
                     </div>
+                    <ResteASaisirBadge manquantes={m.notes_manquantes} />
                   </div>
                 ))}
               </div>
@@ -189,6 +191,7 @@ export function ImportExportEnseignantPage() {
                       <span className="block text-sm font-medium text-navy-800">{c.competence}</span>
                       <span className="block text-xs text-navy-400">{c.classe}</span>
                     </div>
+                    <ResteASaisirBadge manquantes={c.notes_manquantes} />
                   </div>
                 ))}
               </div>

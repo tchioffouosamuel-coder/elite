@@ -6,6 +6,7 @@ use App\Models\Eleve;
 use App\Models\School;
 use App\Models\Trimestre;
 use App\Services\VisaComposeService;
+use App\Support\LangueDocument;
 use App\Support\Pdf\Concerns\RenduDocument;
 use App\Support\SignatureBulletin;
 use Endroid\QrCode\Builder\Builder;
@@ -26,6 +27,8 @@ class BulletinGenerator
 
     public function build(array $donnees): string
     {
+        $this->anglaisDAbord = LangueDocument::anglaisDAbord($donnees['classe']);
+
         $mpdf = MpdfFactory::make([
             'orientation' => 'P',
             'margin_top' => 8,
@@ -89,9 +92,11 @@ class BulletinGenerator
 
         return $this->enTeteEcole($school)
             .'<table class="no-border"><tr><td style="line-height:1.4;text-align:center;">'
-            .'<span class="titre">Bulletin de notes du '.$this->e($donnees['trimestre']->libelle).'</span><br>'
-            .'<span class="titre-en">'.$this->e($donnees['trimestre']->libelle).' report card</span><br>'
-            .'<span style="font-size:2.8mm;">Année scolaire <span style="color:'.self::ACCENT.';">/ Academic year</span> : <b>'
+            .$this->biTitre(
+                'Bulletin de notes du '.$donnees['trimestre']->libelle,
+                $donnees['trimestre']->libelle.' report card',
+            ).'<br>'
+            .'<span style="font-size:2.8mm;">'.$this->bi('Année scolaire', 'Academic year').' : <b>'
             .$this->e($donnees['annee']?->libelle ?? '—').'</b></span>'
             .'</td></tr></table>';
     }
@@ -114,7 +119,7 @@ class BulletinGenerator
 
         return '<table class="no-border" style="font-size:2.8mm;" width="100%">'
             .'<tr><td class="left" style="width:40%;'.$bandeau.'">'
-            .'<span style="color:#fff;">Nom de l\'élève <span style="color:'.self::ACCENT.';">/ Student\'s name</span> :</span></td>'
+            .'<span style="color:#fff;">'.$this->bi("Nom de l'élève", "Student's name").' :</span></td>'
             .'<td class="left" style="width:60%;'.$bandeau.'text-transform:uppercase;">'
             .'<b style="color:#fff;font-size:4.2mm;">'.$this->e($eleve->nom_complet).'</b></td></tr>'
             .'<tr><td class="left" style="width:10%;">'.$cellulephoto.'</td>'
@@ -137,7 +142,8 @@ class BulletinGenerator
             .$this->champ('Effectif', 'Enrolment',
                 'M: '.$effectif['garcons'].'  F: '.$effectif['filles'].'  T: '.$effectif['total'], 52)
             .'</tr><tr>'
-            .$this->champ('Statut', 'Status', $eleve->redoublant ? 'Redoublant(e)' : 'Passant(e)', 22)
+            .$this->champ('Statut', 'Status',
+                $eleve->redoublant ? $this->valeur('Redoublant(e)', 'Repeating') : $this->valeur('Passant(e)', 'Promoted'), 22)
             .$this->champ('Prof. principal', 'Class master', $classe->professeurPrincipal?->nom_complet, 39)
             .$this->champ('Surveillant gén.', 'Discipline master', $classe->surveillantGeneral?->nom_complet, 39)
             .'</tr></table>'
@@ -156,7 +162,7 @@ class BulletinGenerator
     private function champ(string $fr, string $en, ?string $valeur, int $largeur = 33): string
     {
         return '<td class="left" style="padding:0.5mm;width:'.$largeur.'%;" width="'.$largeur.'%">'
-            .'<span>'.$this->e($fr).' <span style="color:'.self::ACCENT.';">/ '.$this->e($en).'</span> : </span>'
+            .'<span>'.$this->bi($fr, $en).' : </span>'
             .'<span class="value" style="border-bottom:0.3mm dotted #9aa0a6;">'.$this->e($valeur ?: '—').'</span></td>';
     }
 
@@ -170,14 +176,15 @@ class BulletinGenerator
 
         // « Eval. N » plutôt que le libellé brut de la séquence (« Séquence N ») :
         // plus court, ça libère de la place dans une colonne déjà étroite.
-        $entete = '<tr><th class="left">Matières<br><span style="color:'.self::ARDOISE.';">Subjects</span></th>'
-            .'<th>Compétences évaluées<br><span style="color:'.self::ARDOISE.';">Competencies</span></th>';
+        $entete = '<tr><th class="left">'.$this->biEmpile('Matières', 'Subjects').'</th>'
+            .'<th>'.$this->biEmpile('Compétences évaluées', 'Competencies').'</th>';
         foreach ($sequences as $sequence) {
             $entete .= '<th>Eval. '.$sequence->ordre.'</th>';
         }
         $ordreTrimestre = $donnees['trimestre']->ordre;
-        $entete .= '<th>Trim '.$ordreTrimestre.'.<br><span style="color:'.self::ARDOISE.';">Term '.$ordreTrimestre.'</span></th><th>Coef</th><th>TxC</th>'
-            .'<th>Cote<br><span style="color:'.self::ARDOISE.';">Grade</span></th><th>Min</th><th>Max</th><th>Rang<br><span style="color:'.self::ARDOISE.';">Pos.</span></th>'
+        $entete .= '<th>'.$this->biEmpile('Trim '.$ordreTrimestre.'.', 'Term '.$ordreTrimestre).'</th><th>Coef</th><th>TxC</th>'
+            .'<th>'.$this->biEmpile('Cote', 'Grade').'</th><th>Min</th><th>Max</th>'
+            .'<th>'.$this->biEmpile('Rang', 'Pos.').'</th>'
             .'<th>Obs. &amp; Sign.</th></tr>';
 
         $corps = '';
@@ -223,10 +230,10 @@ class BulletinGenerator
 
         $parties = [];
         if ($seq1 !== null) {
-            $parties[] = 'Séq.1: '.$this->e($seq1);
+            $parties[] = $this->valeur('Séq.1', 'Seq.1').': '.$this->e($seq1);
         }
         if ($seq2 !== null) {
-            $parties[] = 'Séq.2: '.$this->e($seq2);
+            $parties[] = $this->valeur('Séq.2', 'Seq.2').': '.$this->e($seq2);
         }
 
         return '<br><span style="font-size:2.2mm;color:'.self::ARDOISE.';">'.implode(' / ', $parties).'</span>';
@@ -243,7 +250,7 @@ class BulletinGenerator
 
         $sanctions = $bulletin['sanctions']->isNotEmpty()
             ? $bulletin['sanctions']->map(fn ($s) => $s->motif)->implode(', ')
-            : 'Aucune';
+            : $this->valeur('Aucune', 'None');
 
         $distinction = collect([
             $this->libelleMention($bulletin['mention_travail']),
@@ -251,31 +258,34 @@ class BulletinGenerator
         ])->filter()->implode(' · ') ?: '—';
 
         return '<table><tr>'
-            .'<th style="width:25%;">Travail <span style="color:'.self::ARDOISE.';">/ Work</span></th>'
-            .'<th style="width:20%;">Conduite <span style="color:'.self::ARDOISE.';">/ Conduct</span></th>'
-            .'<th style="width:35%;">Appréciations <span style="color:'.self::ARDOISE.';">/ Remarks</span></th>'
-            .'<th style="width:20%;">Profil classe <span style="color:'.self::ARDOISE.';">/ Class perf.</span></th>'
+            .'<th style="width:25%;">'.$this->bi('Travail', 'Work', self::ARDOISE).'</th>'
+            .'<th style="width:20%;">'.$this->bi('Conduite', 'Conduct', self::ARDOISE).'</th>'
+            .'<th style="width:35%;">'.$this->bi('Appréciations', 'Remarks', self::ARDOISE).'</th>'
+            .'<th style="width:20%;">'.$this->bi('Profil classe', 'Class perf.', self::ARDOISE).'</th>'
             .'</tr><tr>'
             .'<td class="left mini">'
-            .'Total points : <b>'.$this->nombre($bulletin['total_points']).'</b><br>'
+            .$this->bi('Total points', 'Total marks').' : <b>'.$this->nombre($bulletin['total_points']).'</b><br>'
+            // « Total coef » s'écrit pareil dans les deux langues : le doubler
+            // n'ajouterait qu'une barre oblique.
             .'Total coef : <b>'.$this->nombre($bulletin['total_coef'], 1).'</b><br>'
-            .'Moyenne <span style="color:'.self::ACCENT.';">/ Av</span> : <b>'.$this->nombre($bulletin['moyenne_generale']).'</b><br>'
-            .'Rang <span style="color:'.self::ACCENT.';">/ Rank</span> : <b>'.$this->e((string) ($bulletin['rang'] ?? '—')).'</b><br>'
-            .'Cote <span style="color:'.self::ACCENT.';">/ Grade</span> : <b>'.$this->e($bulletin['cote']).'</b></td>'
+            .$this->bi('Moyenne', 'Av').' : <b>'.$this->nombre($bulletin['moyenne_generale']).'</b><br>'
+            .$this->bi('Rang', 'Rank').' : <b>'.$this->e((string) ($bulletin['rang'] ?? '—')).'</b><br>'
+            .$this->bi('Cote', 'Grade').' : <b>'.$this->e($bulletin['cote']).'</b></td>'
             .'<td class="left mini">'
-            .'Absences NJ : <b>'.$this->nombre($bulletin['heures_non_justifiees'], 1).' h</b><br>'
-            .'Absences J : <b>'.$this->nombre($bulletin['heures_justifiees'], 1).' h</b><br>'
+            .$this->bi('Absences NJ', 'Unjustified').' : <b>'.$this->nombre($bulletin['heures_non_justifiees'], 1).' h</b><br>'
+            .$this->bi('Absences J', 'Justified').' : <b>'.$this->nombre($bulletin['heures_justifiees'], 1).' h</b><br>'
             .'Sanction(s) : <span class="rouge">'.$this->e($sanctions).'</span></td>'
             .'<td class="left mini">'
-            .'Appréciation <span style="color:'.self::ACCENT.';">/ Remark</span> : <b>'.$this->e($this->libelleAppreciation($bulletin['appreciation'])).'</b><br>'
+            .$this->bi('Appréciation', 'Remark').' : <b>'.$this->e($this->libelleAppreciation($bulletin['appreciation'])).'</b><br>'
             .'Distinction : <b>'.$this->e($distinction).'</b><br>'
-            .'Conseil <span style="color:'.self::ACCENT.';">/ Advice</span> :<br><b>'.$this->e($bulletin['conseil']).'</b></td>'
+            .$this->bi('Conseil', 'Advice').' :<br><b>'
+            .$this->e($this->valeur($bulletin['conseil'], $bulletin['conseil_en'] ?? $bulletin['conseil'])).'</b></td>'
             .'<td class="left mini">'
-            .'Évalués <span style="color:'.self::ACCENT.';">/ Rated</span> : <b>'.$stats['evalues'].'</b><br>'
-            .'Moy <span style="color:'.self::ACCENT.';">/ Av</span> ≥ 10 : <b>'.$stats['sup10'].' ('.$stats['pourcentage_reussite'].'%)</b><br>'
-            .'Premier <span style="color:'.self::ACCENT.';">/ First</span> : <b>'.$this->nombre($stats['premier']).'</b><br>'
-            .'Dernier <span style="color:'.self::ACCENT.';">/ Last</span> : <b>'.$this->nombre($stats['dernier']).'</b><br>'
-            .'MGC <span style="color:'.self::ACCENT.';">/ Class av</span> : <b>'.$this->nombre($stats['moyenne_classe']).'</b></td>'
+            .$this->bi('Évalués', 'Rated').' : <b>'.$stats['evalues'].'</b><br>'
+            .$this->bi('Moy', 'Av').' ≥ 10 : <b>'.$stats['sup10'].' ('.$stats['pourcentage_reussite'].'%)</b><br>'
+            .$this->bi('Premier', 'First').' : <b>'.$this->nombre($stats['premier']).'</b><br>'
+            .$this->bi('Dernier', 'Last').' : <b>'.$this->nombre($stats['dernier']).'</b><br>'
+            .$this->bi('MGC', 'Class av').' : <b>'.$this->nombre($stats['moyenne_classe']).'</b></td>'
             .'</tr></table>';
     }
 
@@ -288,18 +298,19 @@ class BulletinGenerator
         $trimestres = $bulletin['rappel'];
         $nbLignes = max(array_map(fn ($t) => count($t['sequences']), $trimestres) ?: [0]);
 
-        $entete = '<tr><th rowspan="2">Éval.</th>';
+        $entete = '<tr><th rowspan="2">'.$this->e($this->valeur('Éval.', 'Eval.')).'</th>';
         foreach ($trimestres as $trimestre) {
             $entete .= '<th colspan="2">'.$this->e($trimestre['libelle']).'</th>';
         }
         // Le parent signe avant que le titulaire ne vise, comme sur le bulletin
         // papier : la case précède donc « Prof. principal » plutôt que de la suivre.
-        $entete .= '<th rowspan="'.($nbLignes + 3).'" style="width:13%;">Signature Parent</th>'
-            .'<th rowspan="'.($nbLignes + 3).'" style="width:13%;">Prof. principal<br><span style="color:'.self::ARDOISE.';">Class master</span></th>'
-            .'<th rowspan="'.($nbLignes + 3).'" style="width:13%;">Visa chef d\'établ.<br><span style="color:'.self::ARDOISE.';">Principal\'s visa</span>'
+        $entete .= '<th rowspan="'.($nbLignes + 3).'" style="width:13%;">'
+            .$this->biEmpile('Signature parent', "Parent's signature").'</th>'
+            .'<th rowspan="'.($nbLignes + 3).'" style="width:13%;">'.$this->biEmpile('Prof. principal', 'Class master').'</th>'
+            .'<th rowspan="'.($nbLignes + 3).'" style="width:13%;">'.$this->biEmpile("Visa chef d'établ.", "Principal's visa")
             .$this->visa($school).'</th></tr><tr>';
         foreach ($trimestres as $unused) {
-            $entete .= '<th>Moy<span style="color:'.self::ARDOISE.';">/Av</span></th><th>Rang<span style="color:'.self::ARDOISE.';">/Pos</span></th>';
+            $entete .= '<th>'.$this->biCompact('Moy', 'Av').'</th><th>'.$this->biCompact('Rang', 'Pos').'</th>';
         }
         $entete .= '</tr>';
 
@@ -317,16 +328,32 @@ class BulletinGenerator
             $corps .= '</tr>';
         }
 
-        $corps .= '<tr><th>Trim. <span style="color:'.self::ARDOISE.';">/ Term</span></th>';
+        $corps .= '<tr><th>'.$this->bi('Trim.', 'Term', self::ARDOISE).'</th>';
         foreach ($trimestres as $trimestre) {
             $corps .= '<th>'.$this->nombre($trimestre['trimestre']['moyenne']).'</th>'
                 .'<th>'.$this->e((string) ($trimestre['trimestre']['rang'] ?? '—')).'</th>';
         }
         $corps .= '</tr>';
 
-        return '<span class="legende">Compétences très bien acquises (<b>CTBA</b>) — bien acquises (<b>CBA</b>) — '
-            .'acquises (<b>CA</b>) — moyennement acquises (<b>CMA</b>) — non acquises (<b>CNA</b>)</span>'
+        return '<span class="legende">'.$this->legendeSigles().'</span>'
             .'<table>'.$entete.$corps.'</table>';
+    }
+
+    /**
+     * Glose des sigles de la colonne « Cote », sur une seule ligne : la
+     * redoubler dans les deux langues la ferait passer à deux, en bas d'une
+     * page déjà pleine. Elle suit donc la langue du document, comme les
+     * valeurs qu'elle explique.
+     */
+    private function legendeSigles(): string
+    {
+        $sigles = $this->anglaisDAbord
+            ? ['Competencies very well acquired', 'well acquired', 'acquired', 'moderately acquired', 'not acquired']
+            : ['Compétences très bien acquises', 'bien acquises', 'acquises', 'moyennement acquises', 'non acquises'];
+
+        return $this->e($sigles[0]).' (<b>CTBA</b>) — '.$this->e($sigles[1]).' (<b>CBA</b>) — '
+            .$this->e($sigles[2]).' (<b>CA</b>) — '.$this->e($sigles[3]).' (<b>CMA</b>) — '
+            .$this->e($sigles[4]).' (<b>CNA</b>)';
     }
 
     /**
@@ -336,6 +363,11 @@ class BulletinGenerator
      */
     private function qrAuthenticite(Eleve $eleve, Trimestre $trimestre): string
     {
+        $phrases = $this->langues(
+            'scannez ce code pour vérifier ce bulletin en ligne.',
+            'scan this code to verify this report card online.',
+        );
+
         $qr = (new Builder)->build(
             data: SignatureBulletin::lienVerification($eleve->id, $trimestre->id),
             size: 140,
@@ -345,8 +377,8 @@ class BulletinGenerator
         return '<table class="no-border" style="margin-top:1mm;"><tr>'
             .'<td style="width:12%;border:none;padding:0;"><img src="'.$qr->getDataUri().'" style="width:16mm;height:16mm;"></td>'
             .'<td style="border:none;padding:0 0 0 2mm;font-size:2.3mm;color:'.self::ARDOISE.';">'
-            .'Authenticité <span style="color:'.self::ACCENT.';">/ Authenticity</span> : scannez ce code pour vérifier ce bulletin en ligne.<br>'
-            .'<span style="color:'.self::ACCENT.';">Scan this code to verify this report card online.</span></td>'
+            .$this->bi('Authenticité', 'Authenticity').' : '.$this->e($phrases[0]).'<br>'
+            .'<span style="color:'.self::ACCENT.';">'.$this->e(mb_strtoupper(mb_substr($phrases[1], 0, 1)).mb_substr($phrases[1], 1)).'</span></td>'
             .'</tr></table>';
     }
 
@@ -358,27 +390,34 @@ class BulletinGenerator
         return $visa !== null ? '<img src="'.$this->e($visa).'" style="height:40px;">' : '';
     }
 
+    /**
+     * Le sigle (CTBA, CBA…) ne se traduit pas : c'est le code qui relie la
+     * cellule à la légende du bas de page, et deux jeux de sigles selon la
+     * langue rendraient deux bulletins de la même classe incomparables. Seule
+     * la mention qui le précède suit la langue du document.
+     */
     private function libelleAppreciation(string $code): string
     {
         return match ($code) {
-            'tres_bien' => 'Très bien / CTBA',
-            'bien' => 'Bien / CBA',
-            'assez_bien' => 'Assez bien / CA',
-            'passable' => 'Passable / CMA',
-            'insuffisant' => 'Insuffisant / CNA',
+            'tres_bien' => $this->valeur('Très bien', 'Very good').' / CTBA',
+            'bien' => $this->valeur('Bien', 'Good').' / CBA',
+            'assez_bien' => $this->valeur('Assez bien', 'Fairly good').' / CA',
+            'passable' => $this->valeur('Passable', 'Pass').' / CMA',
+            'insuffisant' => $this->valeur('Insuffisant', 'Unsatisfactory').' / CNA',
             default => '—',
         };
     }
 
+    /** Mêmes libellés anglais que le classement à l'écran (cf. `ResultatsTab`), pour qu'un parent lise la même chose des deux côtés. */
     private function libelleMention(?string $code): ?string
     {
         return match ($code) {
-            'felicitations' => 'Félicitations',
-            'encouragements' => 'Encouragements',
-            'avertissement_travail' => 'Avertissement travail',
-            'blame_travail' => 'Blâme travail',
-            'avertissement_conduite' => 'Avertissement conduite',
-            'blame_conduite' => 'Blâme conduite',
+            'felicitations' => $this->valeur('Félicitations', 'With honors'),
+            'encouragements' => $this->valeur('Encouragements', 'Encouraged'),
+            'avertissement_travail' => $this->valeur('Avertissement travail', 'Academic warning'),
+            'blame_travail' => $this->valeur('Blâme travail', 'Academic reprimand'),
+            'avertissement_conduite' => $this->valeur('Avertissement conduite', 'Conduct warning'),
+            'blame_conduite' => $this->valeur('Blâme conduite', 'Conduct reprimand'),
             default => null,
         };
     }

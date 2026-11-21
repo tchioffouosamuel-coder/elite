@@ -170,6 +170,15 @@ export async function sauvegarderAppreciationsSequencePrimaire(
   return data.data
 }
 
+/**
+ * La direction ne modifie plus les notes à la place du titulaire : elle lui
+ * accorde ici une dérogation ponctuelle (à usage unique) pour ressaisir une
+ * séquence déjà complète — pendant primaire/maternelle de `autoriserModificationNotes`.
+ */
+export async function autoriserModificationNotesPrimaire(classeCompetenceId: number, sequenceId: number): Promise<void> {
+  await http.post(`/classe-competences/${classeCompetenceId}/notes-primaire/autoriser`, { sequence_id: sequenceId })
+}
+
 /* ------------------------------------------------------------------ */
 /* Résultats                                                           */
 /* ------------------------------------------------------------------ */

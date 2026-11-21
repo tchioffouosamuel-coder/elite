@@ -1,0 +1,131 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\AnneeScolaire;
+use App\Models\Classe;
+use App\Models\ClasseMatiere;
+use App\Models\Eleve;
+use App\Models\FonctionReferentiel;
+use App\Models\Matiere;
+use App\Models\Niveau;
+use App\Models\Note;
+use App\Models\Personnel;
+use App\Models\School;
+use App\Models\Sequence;
+use App\Models\SousSysteme;
+use App\Models\Trimestre;
+use App\Services\BulletinService;
+use App\Support\LangueDocument;
+use App\Support\Pdf\BulletinGenerator;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use ReflectionMethod;
+use Tests\TestCase;
+
+/**
+ * Ordre des langues du bulletin et traduction de ses valeurs.
+ *
+ * Le document est assemblé en HTML avant d'être rendu par mPDF : on l'inspecte
+ * à ce stade, le PDF produit compressant ses flux de texte. C'est la même
+ * chaîne que celle qui part à l'impression.
+ */
+class BulletinLangueTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private function bulletinHtml(Classe $classe, Trimestre $trimestre, int $eleveId): string
+    {
+        $donnees = app(BulletinService::class)->donneesClasse($classe, $trimestre, [$eleveId]);
+
+        // `build()` fixe l'ordre des langues depuis la classe ; `html()` est
+        // l'assemblage que mPDF reçoit ensuite, et le seul lisible en test.
+        $generateur = new BulletinGenerator;
+        $generateur->build($donnees);
+
+        return (new ReflectionMethod($generateur, 'html'))->invoke($generateur, $donnees);
+    }
+
+    private function contexte(): array
+    {
+        $school = School::create(['name' => 'Les Élites', 'code' => uniqid(), 'type' => 'secondaire', 'is_active' => true]);
+        $annee = AnneeScolaire::create(['school_id' => $school->id, 'libelle' => '2026-2027',
+            'date_debut' => '2026-09-01', 'date_fin' => '2027-07-15', 'is_active' => true]);
+        $trimestre = Trimestre::create(['annee_scolaire_id' => $annee->id, 'libelle' => 'Trimestre 1', 'ordre' => 1,
+            'date_debut' => '2026-09-01', 'date_fin' => '2026-12-19', 'is_active' => true]);
+        $sequence = Sequence::create(['trimestre_id' => $trimestre->id, 'libelle' => 'Séquence 1', 'ordre' => 1]);
+        $fonction = FonctionReferentiel::create(['school_id' => $school->id, 'label_fr' => 'Enseignant']);
+        $prof = Personnel::create(['school_id' => $school->id, 'fonction_id' => $fonction->id,
+            'nom_complet' => 'MBALLA JEAN', 'statut' => 'actif']);
+        $classe = Classe::create(['school_id' => $school->id, 'nom' => 'FORM 4', 'titulaire_id' => $prof->id]);
+
+        $matiere = Matiere::create(['school_id' => $school->id, 'nom' => 'Mathematics', 'statut' => 'actif']);
+        $cm = ClasseMatiere::create(['classe_id' => $classe->id, 'matiere_id' => $matiere->id,
+            'personnel_id' => $prof->id, 'statut' => 'actif', 'coefficient' => 2]);
+
+        // Redoublant et sous la moyenne : le bulletin porte alors un statut, un
+        // conseil et une appréciation — les trois valeurs à traduire.
+        $eleve = Eleve::create(['school_id' => $school->id, 'classe_id' => $classe->id, 'nom_complet' => 'NGONO MARIE',
+            'matricule' => '0001', 'sexe' => 'F', 'statut' => 'actif', 'redoublant' => true]);
+        $this->inscrireAnneeActive($eleve);
+        Note::create(['eleve_id' => $eleve->id, 'classe_matiere_id' => $cm->id, 'sequence_id' => $sequence->id,
+            'composante' => 'unique', 'valeur' => 7]);
+
+        return compact('school', 'trimestre', 'classe', 'eleve');
+    }
+
+    public function test_une_classe_francophone_garde_le_francais_en_premier_et_ses_valeurs_en_francais(): void
+    {
+        $c = $this->contexte();
+        $html = $this->bulletinHtml($c['classe']->fresh(['school']), $c['trimestre'], $c['eleve']->id);
+
+        $this->assertStringContainsString('Redoublant(e)', $html);
+        $this->assertStringNotContainsString('Repeating', $html);
+        $this->assertStringContainsString('Effort requis en', $html);
+        $this->assertStringContainsString('Compétences très bien acquises', $html);
+        // Le libellé de gabarit reste bilingue, français d'abord.
+        $this->assertStringContainsString('Nom de l&#039;élève <span', $html);
+        $this->assertStringContainsString('Insuffisant / CNA', $html);
+    }
+
+    public function test_une_classe_anglophone_passe_langlais_devant_et_traduit_ses_valeurs(): void
+    {
+        $c = $this->contexte();
+        $anglophone = SousSysteme::create(['school_id' => $c['school']->id, 'code' => 'EN', 'nom' => 'Anglophone']);
+        $c['classe']->update(['sous_systeme_id' => $anglophone->id]);
+
+        $html = $this->bulletinHtml($c['classe']->fresh(['school', 'sousSysteme']), $c['trimestre'], $c['eleve']->id);
+
+        // Les valeurs basculent entièrement : pas de doublon français à côté.
+        $this->assertStringContainsString('Repeating', $html);
+        $this->assertStringNotContainsString('Redoublant(e)', $html);
+        $this->assertStringContainsString('Effort needed in', $html);
+        $this->assertStringNotContainsString('Effort requis en', $html);
+        $this->assertStringContainsString('Unsatisfactory / CNA', $html);
+        $this->assertStringContainsString('Competencies very well acquired', $html);
+        $this->assertStringNotContainsString('Compétences très bien acquises', $html);
+
+        // Les libellés de gabarit, eux, restent bilingues — seul l'ordre change.
+        $this->assertStringContainsString('Student&#039;s name <span', $html);
+        $this->assertStringContainsString('Nom de l&#039;élève', $html);
+    }
+
+    public function test_le_sous_systeme_du_niveau_prend_le_relais_quand_la_classe_nen_porte_pas(): void
+    {
+        $c = $this->contexte();
+        $anglophone = SousSysteme::create(['school_id' => $c['school']->id, 'code' => 'EN', 'nom' => 'Anglophone']);
+        $niveau = Niveau::create(['school_id' => $c['school']->id, 'code' => 'F4',
+            'name_fr' => 'Quatrième', 'name_en' => 'Form 4', 'sous_system_id' => $anglophone->id]);
+        $c['classe']->update(['niveau_id' => $niveau->id]);
+
+        $this->assertTrue(LangueDocument::anglaisDAbord($c['classe']->fresh(['niveau.sousSysteme'])));
+    }
+
+    public function test_le_sous_systeme_bilingue_garde_lordre_par_defaut(): void
+    {
+        $c = $this->contexte();
+        $bilingue = SousSysteme::create(['school_id' => $c['school']->id, 'code' => 'BI', 'nom' => 'Bilingue']);
+        $c['classe']->update(['sous_systeme_id' => $bilingue->id]);
+
+        $this->assertFalse(LangueDocument::anglaisDAbord($c['classe']->fresh(['sousSysteme'])));
+    }
+}

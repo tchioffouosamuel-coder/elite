@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import { formatDateCourte } from '@/shared/lib/dates'
 import { useQuery } from '@tanstack/react-query'
 import { CalendarCheck, Save, Clock, Plus, ScanLine, ShieldCheck, Trash2 } from 'lucide-react'
 import {
@@ -84,7 +85,7 @@ function CouvertureStats() {
  * les écarts, et une absence exige son motif.
  */
 export function MaJourneePage() {
-  const { t } = useTranslation()
+  const { t, i18n } = useTranslation()
   const location = useLocation()
   const navigate = useNavigate()
   const estEnseignant = useAuthStore((s) => s.user?.est_enseignant ?? false)
@@ -165,7 +166,7 @@ export function MaJourneePage() {
 
   const leconsDisponibles = [
     ...(feuille?.lecons ?? []),
-    ...leconsAjoutees.map((l) => ({ ...l, chemin: '', sequence: null, deja_traitee: false, faite_aujourdhui: false, validee_par: null })),
+    ...leconsAjoutees.map((l) => ({ ...l, chemin: '', sequence: null, deja_traitee: false, faite_aujourdhui: false, validee_par: null, date_validation: null })),
   ]
   const leconRenseignee = leconsDisponibles.some((l) => lecons.has(l.id))
 
@@ -369,7 +370,12 @@ export function MaJourneePage() {
                           <span className="text-sm font-medium text-navy-800">{lecon.titre}</span>
                           {lecon.deja_traitee && !lecon.faite_aujourdhui && (
                             <span className="ml-2 rounded-full bg-green-50 px-2 py-0.5 text-[0.625rem] font-semibold text-green-600">
-                              {t('progression.traitee')}
+                              {/* Le jour de la validation quand il est connu : « Traitée »
+                                  seul ne dit pas si la leçon date d'hier ou du trimestre
+                                  dernier. Une leçon non validée n'affiche aucune date. */}
+                              {lecon.date_validation
+                                ? t('progression.traitee_le', { date: formatDateCourte(lecon.date_validation, i18n.language) })
+                                : t('progression.traitee')}
                             </span>
                           )}
                           <span className="block text-xs text-navy-400">

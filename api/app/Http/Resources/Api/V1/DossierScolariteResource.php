@@ -11,9 +11,17 @@ class DossierScolariteResource extends JsonResource
      * `avecRubriques` n'est demandé que sur la fiche d'un seul dossier (pour
      * l'écran d'encaissement) — l'inclure par défaut alourdirait chaque ligne
      * de la liste de recouvrement, qui n'en a pas l'usage.
+     *
+     * `masquerMontants` protège la caisse : un enseignant n'a que
+     * `eleves.situation` (lecture du statut, jamais les montants), pas
+     * `finance.view`. Sans ce drapeau, ce résumé renvoyait tous les montants
+     * à quiconque passait ce garde, quel que soit son privilège réel.
      */
-    public function __construct($resource, private readonly bool $avecRubriques = false)
-    {
+    public function __construct(
+        $resource,
+        private readonly bool $avecRubriques = false,
+        private readonly bool $masquerMontants = false,
+    ) {
         parent::__construct($resource);
     }
 
@@ -30,29 +38,29 @@ class DossierScolariteResource extends JsonResource
                 // Sert aux relances : le contact principal de la famille.
                 'contact' => $this->whenLoaded('eleve', fn () => $this->eleve->tuteurs->first()?->telephone),
             ],
-            'montant_scolarite' => $this->montant_scolarite,
-            'remise' => $this->remise,
-            'report_dette' => $this->report_dette,
-            'frais_annexes' => $this->whenLoaded('fraisAnnexes', fn () => $this->fraisAnnexes->map(fn ($f) => [
+            'montant_scolarite' => $this->when(! $this->masquerMontants, fn () => $this->montant_scolarite),
+            'remise' => $this->when(! $this->masquerMontants, fn () => $this->remise),
+            'report_dette' => $this->when(! $this->masquerMontants, fn () => $this->report_dette),
+            'frais_annexes' => $this->when(! $this->masquerMontants, fn () => $this->whenLoaded('fraisAnnexes', fn () => $this->fraisAnnexes->map(fn ($f) => [
                 'id' => $f->id,
                 'libelle' => $f->libelle,
                 'montant' => $f->montant,
-            ])->values()),
+            ])->values())),
             'bus' => $this->when($this->montant_bus > 0, fn () => [
                 'trajet' => $this->bus_actif?->trajet?->nom,
                 'option_trajet' => $this->bus_actif?->option_trajet,
-                'montant' => $this->montant_bus,
+                'montant' => $this->when(! $this->masquerMontants, fn () => $this->montant_bus),
             ]),
-            'rubriques' => $this->when($this->avecRubriques, fn () => $this->rubriques),
-            'total_du' => $this->total_du,
-            'total_paye' => $this->total_paye,
-            'reste_a_payer' => $this->reste_a_payer,
-            'dette_anterieure_restante' => $this->dette_anterieure_restante,
-            'reste_scolarite_a_payer' => $this->reste_scolarite_a_payer,
-            'avance' => $this->avance,
+            'rubriques' => $this->when($this->avecRubriques && ! $this->masquerMontants, fn () => $this->rubriques),
+            'total_du' => $this->when(! $this->masquerMontants, fn () => $this->total_du),
+            'total_paye' => $this->when(! $this->masquerMontants, fn () => $this->total_paye),
+            'reste_a_payer' => $this->when(! $this->masquerMontants, fn () => $this->reste_a_payer),
+            'dette_anterieure_restante' => $this->when(! $this->masquerMontants, fn () => $this->dette_anterieure_restante),
+            'reste_scolarite_a_payer' => $this->when(! $this->masquerMontants, fn () => $this->reste_scolarite_a_payer),
+            'avance' => $this->when(! $this->masquerMontants, fn () => $this->avance),
             'statut_paiement' => $this->statut_paiement,
-            'taux_recouvrement' => $this->taux_recouvrement,
-            'versements' => $this->whenLoaded('versements', fn () => $this->versements->map(fn ($v) => [
+            'taux_recouvrement' => $this->when(! $this->masquerMontants, fn () => $this->taux_recouvrement),
+            'versements' => $this->when(! $this->masquerMontants, fn () => $this->whenLoaded('versements', fn () => $this->versements->map(fn ($v) => [
                 'id' => $v->id,
                 'numero_recu' => $v->numero_recu,
                 'date_versement' => $v->date_versement?->format('Y-m-d'),
@@ -69,8 +77,8 @@ class DossierScolariteResource extends JsonResource
                 'annule_par' => $v->annulePar?->name,
                 'annule_le' => $v->annule_le?->toAtomString(),
                 'motif_annulation' => $v->motif_annulation,
-            ])->values()),
-            'observation' => $this->observation,
+            ])->values())),
+            'observation' => $this->when(! $this->masquerMontants, fn () => $this->observation),
         ];
     }
 }

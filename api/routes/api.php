@@ -10,11 +10,11 @@ use App\Http\Controllers\Api\V1\AppreciationSequenceController;
 use App\Http\Controllers\Api\V1\ArchiveClasseController;
 use App\Http\Controllers\Api\V1\AssuranceScolaireController;
 use App\Http\Controllers\Api\V1\AttestationController;
-use App\Http\Controllers\Api\V1\AvisAdminController;
-use App\Http\Controllers\Api\V1\AvisController;
 use App\Http\Controllers\Api\V1\AuditLogController;
 use App\Http\Controllers\Api\V1\AuthController;
 use App\Http\Controllers\Api\V1\AvanceSalaireController;
+use App\Http\Controllers\Api\V1\AvisAdminController;
+use App\Http\Controllers\Api\V1\AvisController;
 use App\Http\Controllers\Api\V1\BanqueController;
 use App\Http\Controllers\Api\V1\BibliothequeController;
 use App\Http\Controllers\Api\V1\BudgetFonctionnementController;
@@ -114,6 +114,7 @@ use App\Http\Controllers\Api\V1\StatistiqueController;
 use App\Http\Controllers\Api\V1\SuiviActiviteController;
 use App\Http\Controllers\Api\V1\SuiviSaisiesController;
 use App\Http\Controllers\Api\V1\SyncController;
+use App\Http\Controllers\Api\V1\SyntheseTrimestrielleController;
 use App\Http\Controllers\Api\V1\TarifsController;
 use App\Http\Controllers\Api\V1\TrancheScolariteController;
 use App\Http\Controllers\Api\V1\TrimestreController;
@@ -868,13 +869,26 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             Route::post('calendrier-scolaire', [CalendrierScolaireController::class, 'store'])->name('calendrier-scolaire.store')->middleware('permission:calendrier_scolaire.create');
             Route::delete('calendrier-scolaire/{id}', [CalendrierScolaireController::class, 'destroy'])->name('calendrier-scolaire.destroy')->middleware('permission:calendrier_scolaire.delete');
             Route::post('calendrier-scolaire/recalculer', [CalendrierScolaireController::class, 'recalculer'])->name('calendrier-scolaire.recalculer')->middleware('permission:calendrier_scolaire.create');
-            Route::put('classe-matieres/{classeMatiereId}/progression', [ProgressionController::class, 'save'])->name('progression.save')->middleware('permission:progression.update');
+            /*
+             * `progression.saisir` ouvre les quatre actions bornées à la
+             * propre fiche de l'enseignant (affectation() y vérifie
+             * `personnel_id`) : remplir, cartouche, colonnes, champs
+             * personnalisés. `copier` et les deux imports restent réservés à
+             * `progression.update`/`.import` (direction) : `copier()` ne
+             * borne pas les classes cibles, et `importClasse()` couvre toute
+             * la classe, pas la seule matière de l'enseignant — les ouvrir à
+             * `progression.saisir` laisserait un enseignant écraser la fiche
+             * d'un collègue.
+             */
+            Route::middleware('permission:progression.update|progression.saisir,any')->group(function () {
+                Route::put('classe-matieres/{classeMatiereId}/progression', [ProgressionController::class, 'save'])->name('progression.save');
+                Route::put('classe-matieres/{classeMatiereId}/progression/cartouche', [ProgressionController::class, 'enregistrerCartouche'])->name('progression.cartouche');
+                Route::put('classe-matieres/{classeMatiereId}/progression-colonnes', [ProgressionController::class, 'enregistrerColonnes'])->name('progression-colonnes.save');
+                Route::put('classe-matieres/{classeMatiereId}/champs-personnalises', [ProgressionController::class, 'enregistrerChamps'])->name('champs-personnalises.save');
+            });
             Route::post('classe-matieres/{classeMatiereId}/progression/import', [ProgressionController::class, 'import'])->name('progression.import')->middleware('permission:progression.import');
             Route::post('classe-matieres/{classeMatiereId}/progression/copier', [ProgressionController::class, 'copier'])->name('progression.copier')->middleware('permission:progression.update');
             Route::post('classes/{classeId}/progression/import', [ProgressionController::class, 'importClasse'])->name('progression.import-classe')->middleware('permission:progression.import');
-            Route::put('classe-matieres/{classeMatiereId}/progression/cartouche', [ProgressionController::class, 'enregistrerCartouche'])->name('progression.cartouche')->middleware('permission:progression.update');
-            Route::put('classe-matieres/{classeMatiereId}/progression-colonnes', [ProgressionController::class, 'enregistrerColonnes'])->name('progression-colonnes.save')->middleware('permission:progression.update');
-            Route::put('classe-matieres/{classeMatiereId}/champs-personnalises', [ProgressionController::class, 'enregistrerChamps'])->name('champs-personnalises.save')->middleware('permission:progression.update');
             Route::post('classe-matieres/{classeMatiereId}/evaluations', [EvaluationController::class, 'store'])->name('evaluations.store')->middleware('permission:evaluations.create');
             Route::put('evaluations/{id}', [EvaluationController::class, 'update'])->name('evaluations.update')->middleware('permission:evaluations.update');
             Route::delete('evaluations/{id}', [EvaluationController::class, 'destroy'])->name('evaluations.destroy')->middleware('permission:evaluations.delete');
@@ -940,6 +954,15 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             });
 
             /*
+             * La direction n'édite plus les notes d'un enseignant : elle lui
+             * accorde ici une dérogation ponctuelle pour ressaisir une
+             * séquence déjà complète (cf. NoteService::accorderAutorisation()).
+             */
+            Route::middleware('permission:notes.autoriser')->group(function () {
+                Route::post('classe-matieres/{classeMatiereId}/notes/autoriser', [NoteController::class, 'autoriser'])->name('notes.autoriser');
+            });
+
+            /*
              * Tableau de suivi transverse (point 15 de la punch-list) : notes
              * manquantes et leçons en retard, classe par classe, matière par
              * matière, pour la séquence active — réservé à la direction, pas
@@ -976,6 +999,11 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
                 Route::post('classe-competences/{classeCompetenceId}/appreciations-sequence-primaire', [AppreciationSequenceController::class, 'bulkStorePrimaire'])->name('appreciations-sequence-primaire.bulk-store');
             });
 
+            // Pendant primaire/maternelle de `notes.autoriser` (cf. secondaire ci-dessus).
+            Route::middleware('permission:notes.autoriser')->group(function () {
+                Route::post('classe-competences/{classeCompetenceId}/notes-primaire/autoriser', [NotePrimaireController::class, 'autoriser'])->name('notes-primaire.autoriser');
+            });
+
             Route::middleware('permission:notes.view')->group(function () {
                 Route::get('classes/{classeId}/classement-primaire', [ResultatPrimaireController::class, 'classement'])->name('resultats-primaire.classement');
                 Route::get('classes/{classeId}/remplissage-primaire', [ResultatPrimaireController::class, 'remplissage'])->name('resultats-primaire.remplissage');
@@ -1005,6 +1033,12 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
                 Route::get('classes/{classeId}/remplissage', [ResultatController::class, 'remplissage'])->name('resultats.remplissage');
                 Route::get('classes/{classeId}/classement', [ResultatController::class, 'classement'])->name('resultats.classement');
                 Route::get('classes/{classeId}/classement/export', [ResultatController::class, 'exportClassement'])->name('resultats.classement.export');
+
+                // Synthèse trimestrielle : toute la classe en lignes, toutes
+                // les matières en colonnes — le tableau du conseil de classe.
+                // Lecture au même privilège que le classement qu'elle prolonge.
+                Route::get('classes/{classeId}/synthese-trimestrielle/pdf', [SyntheseTrimestrielleController::class, 'pdf'])->name('synthese-trimestrielle.pdf');
+                Route::get('classes/{classeId}/synthese-trimestrielle/export', [SyntheseTrimestrielleController::class, 'export'])->name('synthese-trimestrielle.export');
                 Route::get('eleves/{eleveId}/notes', [NoteEleveController::class, 'index'])->name('eleves.notes');
             });
 
@@ -1021,6 +1055,13 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
                 Route::get('statistiques/pedagogiques/pdf', [StatistiqueController::class, 'pedagogiquesPdf'])->name('statistiques.pedagogiques.pdf');
                 Route::get('statistiques/disciplinaires', [StatistiqueController::class, 'disciplinaires'])->name('statistiques.disciplinaires');
                 Route::get('statistiques/disciplinaires/pdf', [StatistiqueController::class, 'disciplinairesPdf'])->name('statistiques.disciplinaires.pdf');
+            });
+
+            // La correction de masse écrit sur les notes de toute une classe,
+            // matières d'autres enseignants comprises : elle est réservée à la
+            // direction, et ne découle pas du droit de saisie ordinaire.
+            Route::middleware('permission:notes.corriger')->group(function () {
+                Route::post('classes/{classeId}/synthese-trimestrielle/import', [SyntheseTrimestrielleController::class, 'import'])->name('synthese-trimestrielle.import');
             });
 
             Route::middleware('permission:bulletins.publish')->group(function () {

@@ -9,11 +9,13 @@ use App\Http\Controllers\Controller;
 use App\Models\Classe;
 use App\Models\School;
 use App\Models\Setting;
+use App\Models\SousSysteme;
 use App\Models\Trimestre;
 use App\Services\MoyennePrimaireService;
 use App\Services\MoyenneService;
 use App\Support\Tenant;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Dompdf\Dompdf;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
@@ -63,41 +65,50 @@ class ResultatController extends Controller
 
     public function palmares(Request $request): JsonResponse
     {
-        [$trimestre, $rows] = $this->palmaresRows($request);
+        ['trimestre' => $trimestre, 'rows' => $rows, 'multi_ecoles' => $multiEcoles] = $this->palmaresRows($request);
 
         $eleves = $rows->map(fn ($row) => [
             'eleve_id' => $row['eleve']->id,
             'nom_complet' => $row['eleve']->nom_complet,
             'classe' => $row['eleve']->classe?->nom,
+            // L'école n'a de sens que si le palmarès en couvre plusieurs :
+            // sur une école unique, la colonne répéterait la même valeur.
+            'ecole' => $multiEcoles ? $row['eleve']->classe?->school?->name : null,
             'moyenne' => $row['moyenne'],
             'heures_non_justifiees' => $row['heures_non_justifiees'],
         ]);
 
         return ApiResponse::success([
             'trimestre' => ['id' => $trimestre->id, 'libelle' => $trimestre->libelle],
+            'multi_ecoles' => $multiEcoles,
             'eleves' => $eleves,
         ]);
     }
 
     public function exportPalmares(Request $request): BinaryFileResponse
     {
-        [$trimestre, $rows] = $this->palmaresRows($request);
+        ['trimestre' => $trimestre, 'rows' => $rows, 'multi_ecoles' => $multiEcoles] = $this->palmaresRows($request);
 
-        return Excel::download(new PalmaresExport($rows), "palmares-{$trimestre->libelle}.xlsx");
+        return Excel::download(new PalmaresExport($rows, $multiEcoles), "palmares-{$trimestre->libelle}.xlsx");
     }
 
     public function palmaresPdf(Request $request): Response
     {
-        [$trimestre, $rows, $schoolId] = $this->palmaresRows($request);
+        ['trimestre' => $trimestre, 'rows' => $rows, 'ecole' => $ecole, 'multi_ecoles' => $multiEcoles]
+            = $this->palmaresRows($request);
         $classeId = $request->integer('classe_id') ?: null;
 
         $pdf = Pdf::loadView('pdf.palmares', [
-            'school' => School::findOrFail($schoolId),
+            'school' => $ecole,
             'trimestre' => $trimestre,
             'eleves' => $rows,
             'classeLabel' => $classeId ? Classe::find($classeId)?->nom : null,
-            'seuilMoyenne' => Setting::get($schoolId, 'honour_roll', 14),
-            'seuilAbsences' => Setting::get($schoolId, 'honour_attendance_max', 20),
+            'multiEcoles' => $multiEcoles,
+            // Les seuils sont réglés école par école : sur un palmarès qui en
+            // couvre plusieurs, en afficher un seul annoncerait une règle
+            // qui ne s'applique pas à tout le tableau.
+            'seuilMoyenne' => $multiEcoles ? null : Setting::get($ecole->id, 'honour_roll', 14),
+            'seuilAbsences' => $multiEcoles ? null : Setting::get($ecole->id, 'honour_attendance_max', 20),
         ])->setPaper('a4', 'portrait');
 
         // La police n'est enregistrée qu'après `loadView` : la façade `Pdf`
@@ -114,7 +125,7 @@ class ResultatController extends Controller
      * fichiers du dépôt (`resources/fonts/montserrat`), mis en cache une fois
      * pour toutes dans `storage/fonts` par le mécanisme natif de FontMetrics.
      */
-    private function enregistrerPoliceMontserrat(\Dompdf\Dompdf $dompdf): void
+    private function enregistrerPoliceMontserrat(Dompdf $dompdf): void
     {
         if (! is_dir(storage_path('fonts'))) {
             mkdir(storage_path('fonts'), 0755, true);
@@ -151,35 +162,107 @@ class ResultatController extends Controller
     }
 
     /**
-     * Le palmarès porte sur toute une école, pas sur une classe : sans
-     * `classe_id`, il n'y a pas de ressource dont déduire l'établissement, et
-     * `Tenant::schoolId()` (le repli à une seule école du périmètre) reste le
-     * seul choix raisonnable — au même titre que `pdfEcole()` côté listes
-     * d'élèves. Avec `classe_id`, l'école de la classe prévaut : le palmarès
-     * doit rester cohérent avec la classe réellement demandée.
+     * Le palmarès couvre tout le périmètre du compte, pas une seule école :
+     * dans un complexe, le primaire et le secondaire sont des établissements
+     * distincts, et un compte qui les voit tous les deux attend un seul
+     * tableau d'honneur — pas celui de son école de rattachement pendant que
+     * le filtre de classe, lui, propose les classes des deux.
      *
-     * @return array{0: Trimestre, 1: Collection, 2: int}
+     * Chaque école garde cependant ses propres règles : son trimestre actif,
+     * son moteur de notation (matières au secondaire, compétences au primaire)
+     * et ses seuils d'admission au palmarès. On les interroge une à une, puis
+     * on fusionne — les moyennes sont sur 20 des deux côtés, donc comparables.
+     *
+     * `classe_id` ou `trimestre_id` désignent chacun une école précise et
+     * ramènent donc le palmarès à celle-là.
+     *
+     * @return array{trimestre: Trimestre, rows: Collection, ecole: School, multi_ecoles: bool}
      */
     private function palmaresRows(Request $request): array
     {
         $classeId = $request->integer('classe_id') ?: null;
         $sousSystemeId = $request->integer('sous_systeme_id') ?: null;
-        $schoolId = Tenant::schoolId();
+        $trimestreId = $request->integer('trimestre_id') ?: null;
+
+        $perimetre = Tenant::schoolIds();
+        $trimestreDemande = null;
 
         if ($classeId) {
-            $classe = Classe::forSchool(Tenant::schoolIds())->findOrFail($classeId);
-            $schoolId = $classe->school_id;
+            $perimetre = [(int) Classe::forSchool($perimetre)->findOrFail($classeId)->school_id];
+        } elseif ($trimestreId) {
+            // Un trimestre appartient à une année, donc à une école : le
+            // demander nommément, c'est désigner cette école.
+            $trimestreDemande = Trimestre::whereHas('anneeScolaire', fn ($q) => $q->whereIn('school_id', $perimetre))
+                ->with('anneeScolaire')->findOrFail($trimestreId);
+            $perimetre = [(int) $trimestreDemande->anneeScolaire->school_id];
         }
 
-        $trimestre = $this->resolveTrimestre($request, $schoolId);
+        $sousSystemesParEcole = $this->sousSystemesEquivalents($sousSystemeId, $perimetre);
+        $ecoles = School::whereIn('id', $perimetre)->orderBy('id')->get();
 
-        // Le secondaire note par matière (MoyenneService) ; le primaire et la
-        // maternelle par compétence (MoyennePrimaireService) — jusqu'ici
-        // seul le secondaire avait un palmarès, celui des autres écoles
-        // revenait toujours vide (demande client).
-        $service = School::findOrFail($schoolId)->estSecondaire() ? $this->service : $this->servicePrimaire;
+        $rows = collect();
+        $trimestre = null;
 
-        return [$trimestre, $service->palmares($schoolId, $trimestre, $classeId, $sousSystemeId), $schoolId];
+        foreach ($ecoles as $ecole) {
+            // Une école sans sous-système équivalent à celui demandé n'a aucune
+            // classe à présenter : la sauter, surtout pas l'interroger sans
+            // filtre — elle verserait tous ses élèves dans le classement.
+            if ($sousSystemeId !== null && ! $sousSystemesParEcole->has($ecole->id)) {
+                continue;
+            }
+
+            $periode = $trimestreDemande ?? Trimestre::whereHas(
+                'anneeScolaire', fn ($q) => $q->where('school_id', $ecole->id)
+            )->where('is_active', true)->first();
+
+            if ($periode === null) {
+                continue; // école dont l'année n'est pas encore ouverte
+            }
+
+            $trimestre ??= $periode;
+
+            // Le secondaire note par matière (MoyenneService) ; le primaire et
+            // la maternelle par compétence (MoyennePrimaireService).
+            $service = $ecole->estSecondaire() ? $this->service : $this->servicePrimaire;
+
+            $rows = $rows->concat($service->palmares(
+                $ecole->id, $periode, $classeId, $sousSystemesParEcole->get($ecole->id),
+            ));
+        }
+
+        abort_if($trimestre === null, 404, "Aucun trimestre actif n'est ouvert sur le périmètre demandé.");
+
+        $ecoleReference = $ecoles->firstWhere('id', Tenant::schoolId()) ?? $ecoles->first();
+
+        return [
+            'trimestre' => $trimestre,
+            'rows' => $rows->sortByDesc('moyenne')->values(),
+            'ecole' => $ecoleReference,
+            'multi_ecoles' => $ecoles->count() > 1,
+        ];
+    }
+
+    /**
+     * Le sous-système choisi, traduit dans chaque école du périmètre.
+     *
+     * « Anglophone » existe une fois par établissement, avec un identifiant
+     * différent à chaque fois : filtrer tout un complexe sur l'identifiant
+     * retenu dans le menu ne retiendrait que l'école qui le porte. C'est le
+     * CODE qui désigne la même réalité partout.
+     *
+     * @param  list<int>  $perimetre
+     * @return Collection<int, int> identifiant du sous-système, par école
+     */
+    private function sousSystemesEquivalents(?int $sousSystemeId, array $perimetre): Collection
+    {
+        if ($sousSystemeId === null) {
+            return collect();
+        }
+
+        $code = SousSysteme::forSchool(Tenant::schoolIds())->findOrFail($sousSystemeId)->code;
+
+        return SousSysteme::whereIn('school_id', $perimetre)->where('code', $code)
+            ->pluck('id', 'school_id');
     }
 
     /**

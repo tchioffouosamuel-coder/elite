@@ -150,9 +150,56 @@ class SuiviSaisiesTest extends TestCase
         $this->assertSame($enseignant->id, $ligne['enseignant_id']);
         $this->assertSame(2, $ligne['notes_attendues']);
         $this->assertSame(1, $ligne['notes_saisies']);
+        $this->assertSame(1, $ligne['notes_manquantes']);
         $this->assertEquals(50.0, $ligne['notes_taux']);
         $this->assertSame(1, $ligne['lecons_attendues']);
         $this->assertSame(0, $ligne['lecons_faites']);
+    }
+
+    /**
+     * Le suivi de la direction compte comme l'écran de l'enseignant
+     * ({@see NoteService::remplissage()}) : sans ce partage, la note d'un
+     * élève parti gonflait le numérateur sans compter au dénominateur, et la
+     * direction voyait « 2/2, 100 % » là où l'enseignant avait encore un
+     * élève à noter.
+     */
+    public function test_un_eleve_sorti_ne_masque_pas_une_note_manquante(): void
+    {
+        $classe = Classe::create(['school_id' => $this->school->id, 'nom' => '6e B']);
+        $matiere = Matiere::create(['school_id' => $this->school->id, 'nom' => 'Anglais', 'statut' => 'actif']);
+        $classeMatiere = ClasseMatiere::create([
+            'classe_id' => $classe->id, 'matiere_id' => $matiere->id, 'statut' => 'actif',
+        ]);
+
+        $reste = Eleve::create([
+            'school_id' => $this->school->id, 'classe_id' => $classe->id,
+            'nom_complet' => 'ELEVE RESTE', 'sexe' => 'M', 'statut' => 'actif',
+        ]);
+        $parti = Eleve::create([
+            'school_id' => $this->school->id, 'classe_id' => $classe->id,
+            'nom_complet' => 'ELEVE PARTI', 'sexe' => 'M', 'statut' => 'actif',
+        ]);
+        $this->inscrire($reste);
+        $this->inscrire($parti);
+
+        Note::create([
+            'eleve_id' => $parti->id, 'classe_matiere_id' => $classeMatiere->id,
+            'sequence_id' => $this->sequenceActive->id, 'composante' => 'unique', 'valeur' => 15,
+        ]);
+        $parti->update(['statut' => 'transfere']);
+
+        $ligne = collect(
+            $this->actingAs($this->admin, 'sanctum')
+                ->withHeader('X-School-Id', $this->school->id)
+                ->getJson('/api/v1/suivi-saisies')
+                ->assertOk()
+                ->json('data.lignes')
+        )->firstWhere('matiere_id', $matiere->id);
+
+        $this->assertSame(1, $ligne['notes_attendues']);
+        $this->assertSame(0, $ligne['notes_saisies']);
+        $this->assertSame(1, $ligne['notes_manquantes']);
+        $this->assertEquals(0.0, $ligne['notes_taux']);
     }
 
     public function test_le_filtre_classe_id_restreint_le_resultat(): void

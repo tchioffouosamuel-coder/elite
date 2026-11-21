@@ -58,3 +58,12 @@ export async function sauvegarderAppreciationsSequence(
   )
   return data.data
 }
+
+/**
+ * La direction ne modifie plus les notes à la place de l'enseignant : elle
+ * lui accorde ici une dérogation ponctuelle (à usage unique) pour ressaisir
+ * une séquence déjà complète.
+ */
+export async function autoriserModificationNotes(classeMatiereId: number, sequenceId: number): Promise<void> {
+  await http.post(`/classe-matieres/${classeMatiereId}/notes/autoriser`, { sequence_id: sequenceId })
+}

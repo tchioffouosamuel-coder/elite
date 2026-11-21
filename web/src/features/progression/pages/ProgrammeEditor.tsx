@@ -28,29 +28,34 @@ type CleFiche = keyof ProgressionItem
  * `competence` (Competency) n'existe que sur le gabarit primaire/maternelle,
  * `teaching_learning_strategies` (Teaching / Strategy) que sur le secondaire
  * — chaque liste ne porte que celles qui concernent son cycle.
+ *
+ * Seules les clés sont fixes : le libellé affiché suit la langue choisie
+ * (`progression.champs.*`). Les gabarits officiels sont rédigés en anglais,
+ * mais une partie des enseignants travaille en français et lisait jusqu'ici
+ * une fiche anglaise dans une application en français.
  */
 const CHAMPS_PRIMAIRE: { cle: CleFiche; libelle: string; lignes?: number }[] = [
-  { cle: 'competence', libelle: 'Competency', lignes: 2 },
-  { cle: 'expected_learning_outcomes', libelle: 'Learning Outcomes', lignes: 2 },
-  { cle: 'entry_behaviour', libelle: 'Entry Behaviour', lignes: 2 },
-  { cle: 'teaching_aids', libelle: 'Teaching Aids', lignes: 2 },
-  { cle: 'facilitators_activities', libelle: "Teacher's Activities", lignes: 2 },
-  { cle: 'learners_activities', libelle: "Learners' Activities", lignes: 2 },
-  { cle: 'assessment', libelle: 'Assessment / Evaluation', lignes: 2 },
-  { cle: 'assignment', libelle: 'Assignment', lignes: 2 },
-  { cle: 'remarks', libelle: 'Remarks', lignes: 1 },
+  { cle: 'competence', libelle: 'competence', lignes: 2 },
+  { cle: 'expected_learning_outcomes', libelle: 'expected_learning_outcomes', lignes: 2 },
+  { cle: 'entry_behaviour', libelle: 'entry_behaviour', lignes: 2 },
+  { cle: 'teaching_aids', libelle: 'teaching_aids', lignes: 2 },
+  { cle: 'facilitators_activities', libelle: 'facilitators_activities', lignes: 2 },
+  { cle: 'learners_activities', libelle: 'learners_activities', lignes: 2 },
+  { cle: 'assessment', libelle: 'assessment', lignes: 2 },
+  { cle: 'assignment', libelle: 'assignment', lignes: 2 },
+  { cle: 'remarks', libelle: 'remarks', lignes: 1 },
 ]
 
 const CHAMPS_SECONDAIRE: { cle: CleFiche; libelle: string; lignes?: number }[] = [
-  { cle: 'expected_learning_outcomes', libelle: 'Learning Outcomes', lignes: 2 },
-  { cle: 'entry_behaviour', libelle: 'Entry Behaviour', lignes: 2 },
-  { cle: 'teaching_aids', libelle: 'Resources / Teaching Aids', lignes: 2 },
-  { cle: 'teaching_learning_strategies', libelle: 'Teaching / Strategy', lignes: 2 },
-  { cle: 'facilitators_activities', libelle: "Teacher's Activities", lignes: 2 },
-  { cle: 'learners_activities', libelle: "Learners' Activities", lignes: 2 },
-  { cle: 'assessment', libelle: 'Assessment', lignes: 2 },
-  { cle: 'assignment', libelle: 'Assignment', lignes: 2 },
-  { cle: 'remarks', libelle: 'Remarks', lignes: 1 },
+  { cle: 'expected_learning_outcomes', libelle: 'expected_learning_outcomes', lignes: 2 },
+  { cle: 'entry_behaviour', libelle: 'entry_behaviour', lignes: 2 },
+  { cle: 'teaching_aids', libelle: 'resources', lignes: 2 },
+  { cle: 'teaching_learning_strategies', libelle: 'teaching_learning_strategies', lignes: 2 },
+  { cle: 'facilitators_activities', libelle: 'facilitators_activities', lignes: 2 },
+  { cle: 'learners_activities', libelle: 'learners_activities', lignes: 2 },
+  { cle: 'assessment', libelle: 'assessment', lignes: 2 },
+  { cle: 'assignment', libelle: 'assignment', lignes: 2 },
+  { cle: 'remarks', libelle: 'remarks', lignes: 1 },
 ]
 
 const CHAMP_CLASSES =
@@ -113,7 +118,7 @@ export function ProgrammeEditor({ classeMatiereId, lectureSeule = false }: { cla
   }, [classeMatiereId])
 
   const champs = programme?.cycle === 'secondaire' ? CHAMPS_SECONDAIRE : CHAMPS_PRIMAIRE
-  const dureeLabel = programme?.cycle === 'secondaire' ? 'Periods' : 'Duration'
+  const dureeLabel = t(programme?.cycle === 'secondaire' ? 'progression.champs.periodes' : 'progression.champs.duree')
 
   const basculer = (cle: string) =>
     setOuverts((actuels) => {
@@ -236,7 +241,7 @@ export function ProgrammeEditor({ classeMatiereId, lectureSeule = false }: { cla
               value={item.topic ?? ''}
               readOnly={lectureSeule}
               onChange={(e) => modifier(monChemin, { topic: e.target.value, titre: e.target.value })}
-              placeholder="Topic"
+              placeholder={t('progression.champs.topic')}
               className={`min-w-40 flex-1 ${CHAMP_CLASSES}`}
             />
 
@@ -244,7 +249,7 @@ export function ProgrammeEditor({ classeMatiereId, lectureSeule = false }: { cla
               value={item.sous_topic ?? ''}
               readOnly={lectureSeule}
               onChange={(e) => modifier(monChemin, { sous_topic: e.target.value })}
-              placeholder="Sub-topic"
+              placeholder={t('progression.champs.sous_topic')}
               className={`min-w-32 flex-1 ${CHAMP_CLASSES}`}
             />
 
@@ -321,7 +326,9 @@ export function ProgrammeEditor({ classeMatiereId, lectureSeule = false }: { cla
               <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
                 {champs.map(({ cle: champCle, libelle, lignes }) => (
                   <label key={champCle} className="flex flex-col gap-1">
-                    <span className="text-[0.625rem] font-semibold uppercase tracking-wide text-navy-500">{libelle}</span>
+                    <span className="text-[0.625rem] font-semibold uppercase tracking-wide text-navy-500">
+                      {t(`progression.champs.${libelle}`)}
+                    </span>
                     <textarea
                       rows={lignes}
                       value={(item[champCle] as string | null) ?? ''}

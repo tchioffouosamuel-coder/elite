@@ -484,6 +484,8 @@ export interface FeuilleJournee {
     deja_traitee: boolean;
     /** Auteur de la validation sur cette séance (enseignant ou direction) — null si inconnu. */
     validee_par: string | null;
+    /** Jour où la leçon a été validée ; null tant qu'elle ne l'est pas. */
+    date_validation: string | null;
   }[];
   appel: LigneAppel[];
   champs_personnalises: ChampPersonnaliseDef[];

@@ -23,6 +23,11 @@ export function estSecondaire(ecole?: TypeEcole | null): boolean {
   return typeEcoleActive(ecole) === 'secondaire'
 }
 
+/** La maternelle évalue par appréciation : ni note chiffrée, ni moyenne, ni classement. */
+export function estMaternelle(ecole?: TypeEcole | null): boolean {
+  return typeEcoleActive(ecole) === 'maternelle'
+}
+
 /**
  * Seul le primaire s'organise en degrés d'enseignement (SIL, CP, CE1…) placés
  * sous un animateur de niveau. La maternelle ne connaît pas cette notion : ses

@@ -266,7 +266,7 @@ class MaJourneeService extends BaseService
 
         $lecons = ResolveurFicheProgression::itemsScope($classeMatiere)
             ->lecons()
-            ->with('parent.parent', 'sequence')
+            ->with('parent.parent', 'sequence', 'seances:id,date_seance')
             ->withCount('seances')
             ->orderBy('ordre')->orderBy('id')
             ->get()
@@ -284,6 +284,9 @@ class MaJourneeService extends BaseService
                 // comme par l'autre, l'écran doit dire lequel.
                 'validee_par' => $validees->get($lecon->id),
                 'deja_traitee' => $lecon->seances_count > 0,
+                // Quand elle a été validée — vide tant qu'elle ne l'est pas
+                // (cf. ProgressionService::dateValidation()).
+                'date_validation' => ProgressionService::dateValidation($lecon),
             ]);
 
         return [

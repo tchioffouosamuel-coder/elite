@@ -8,6 +8,7 @@ use App\Models\Appreciation;
 use App\Models\ClasseCompetence;
 use App\Models\Eleve;
 use App\Models\Note;
+use App\Models\NoteAutorisation;
 use App\Models\ObservationEvaluation;
 use App\Models\Sequence;
 use App\Models\Trimestre;
@@ -389,35 +390,78 @@ class NotePrimaireService extends BaseService
     }
 
     /** Part des cellules (élève × volet) déjà renseignées pour cette compétence, sur une séquence. */
-    public function tauxRemplissage(ClasseCompetence $classeCompetence, Sequence $sequence): int
+    /**
+     * Volume de saisie d'une attribution pour une séquence : un volet noté
+     * par élève actif, ceux déjà remplis, et le reste à faire.
+     *
+     * Le compte de ce qui manque double le taux parce que l'écran
+     * « Mes notes » du mobile l'affiche tel quel à l'enseignant
+     * (cf. NoteService::remplissage() au secondaire).
+     *
+     * @return array{attendues:int, saisies:int, manquantes:int}
+     */
+    public function remplissage(ClasseCompetence $classeCompetence, Sequence $sequence): array
     {
         $composantes = $classeCompetence->voletsNotes();
         $effectif = $classeCompetence->classe->eleves()->where('statut', 'actif')->inscritAnneeActive()->count();
-        $total = $effectif * count($composantes);
+        $attendues = $effectif * count($composantes);
 
-        if ($total === 0) {
-            return 0;
+        if ($attendues === 0) {
+            return ['attendues' => 0, 'saisies' => 0, 'manquantes' => 0];
         }
 
         $maternelle = $this->parAppreciation($classeCompetence);
 
-        $remplies = Note::where('classe_competence_id', $classeCompetence->id)
+        $saisies = Note::where('classe_competence_id', $classeCompetence->id)
             ->where('sequence_id', $sequence->id)
             ->get()
             ->filter(fn (Note $n) => $maternelle ? $n->appreciation_id !== null : $n->valeur !== null)
             ->count();
 
-        return (int) round(min($remplies, $total) / $total * 100);
+        $saisies = min($saisies, $attendues);
+
+        return [
+            'attendues' => $attendues,
+            'saisies' => $saisies,
+            'manquantes' => $attendues - $saisies,
+        ];
+    }
+
+    public function tauxRemplissage(ClasseCompetence $classeCompetence, Sequence $sequence): int
+    {
+        ['attendues' => $attendues, 'saisies' => $saisies] = $this->remplissage($classeCompetence, $sequence);
+
+        return $attendues === 0 ? 0 : (int) round($saisies / $attendues * 100);
     }
 
     /**
      * Au primaire, c'est le titulaire de la classe qui saisit toutes les
      * compétences — contrairement au secondaire où chaque enseignant ne saisit
      * que sa matière.
+     *
+     * Bypass de lecture/supervision pour la direction — n'autorise rien en
+     * écriture : {@see estEnseignantAssigne()} et {@see peutModifierSequence()}
+     * s'en chargent séparément, sans lui (même partition qu'au secondaire,
+     * {@see NoteService::peutSaisir()}).
      */
     public function peutSaisir(User $user, ClasseCompetence $classeCompetence): bool
     {
         if ($user->hasAnyRole(['super_admin', 'admin_ecole', 'admin_college', 'censeur_sg'])) {
+            return true;
+        }
+
+        return $this->estEnseignantAssigne($user, $classeCompetence);
+    }
+
+    /**
+     * Est-ce littéralement le titulaire de la classe ou l'enseignant nommé
+     * sur cette compétence — sans le bypass de supervision de
+     * {@see peutSaisir()}. La direction ne modifie plus ces notes à sa
+     * place : elle accorde au besoin une dérogation ({@see accorderAutorisation()}).
+     */
+    public function estEnseignantAssigne(User $user, ClasseCompetence $classeCompetence): bool
+    {
+        if ($user->hasRole('super_admin')) {
             return true;
         }
 
@@ -427,9 +471,68 @@ class NotePrimaireService extends BaseService
             return false;
         }
 
-        // Le titulaire tient toute sa classe ; l'enseignant nommé sur la
-        // compétence tient celle-là, dans une classe qui n'est pas la sienne.
         return $classeCompetence->classe->titulaire_id === $personnelId
             || $classeCompetence->personnel_id === $personnelId;
+    }
+
+    /**
+     * Au-delà d'être l'enseignant assigné ({@see estEnseignantAssigne()}),
+     * peut-il encore écrire sur CETTE séquence ? Même règle qu'au secondaire
+     * ({@see NoteService::peutModifierSequence()}) : oui tant qu'il reste des
+     * volets manquants, sinon seule une dérogation à usage unique rouvre la
+     * saisie.
+     */
+    public function peutModifierSequence(User $user, ClasseCompetence $classeCompetence, Sequence $sequence): bool
+    {
+        if ($user->hasRole('super_admin')) {
+            return true;
+        }
+
+        if (! $this->estEnseignantAssigne($user, $classeCompetence)) {
+            return false;
+        }
+
+        $remplissage = $this->remplissage($classeCompetence, $sequence);
+
+        if ($remplissage['attendues'] === 0 || $remplissage['manquantes'] > 0) {
+            return true;
+        }
+
+        return NoteAutorisation::where('classe_competence_id', $classeCompetence->id)
+            ->where('sequence_id', $sequence->id)
+            ->where('personnel_id', $user->personnel->id)
+            ->whereNull('consommee_le')
+            ->exists();
+    }
+
+    /** Pendant de {@see NoteService::consommerAutorisation()} pour le primaire/maternelle. */
+    public function consommerAutorisation(ClasseCompetence $classeCompetence, int $sequenceId, int $personnelId): void
+    {
+        NoteAutorisation::where('classe_competence_id', $classeCompetence->id)
+            ->where('sequence_id', $sequenceId)
+            ->where('personnel_id', $personnelId)
+            ->whereNull('consommee_le')
+            ->latest('id')
+            ->first()
+            ?->update(['consommee_le' => now()]);
+    }
+
+    /**
+     * La direction accorde la dérogation — elle ne modifie jamais les notes
+     * elle-même. Au bénéfice du titulaire de la classe, ou de l'enseignant
+     * nommé sur la compétence s'il y en a un.
+     */
+    public function accorderAutorisation(ClasseCompetence $classeCompetence, Sequence $sequence, User $accordeePar): NoteAutorisation
+    {
+        $personnelId = $classeCompetence->personnel_id ?? $classeCompetence->classe->titulaire_id;
+
+        abort_if($personnelId === null, 422, "Cette classe n'a pas de titulaire ni d'enseignant assigné.");
+
+        return NoteAutorisation::create([
+            'classe_competence_id' => $classeCompetence->id,
+            'sequence_id' => $sequence->id,
+            'personnel_id' => $personnelId,
+            'accordee_par_id' => $accordeePar->id,
+        ]);
     }
 }

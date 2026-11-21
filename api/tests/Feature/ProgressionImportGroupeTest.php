@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Imports\ProgressionImport;
 use App\Models\Classe;
 use App\Models\ClasseMatiere;
 use App\Models\Matiere;
@@ -9,10 +10,13 @@ use App\Models\ProgressionItem;
 use App\Models\School;
 use App\Models\User;
 use App\Support\CataloguePermissions;
+use App\Support\Progression\ProgressionGabaritColonnes;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Maatwebsite\Excel\Facades\Excel;
+use PhpOffice\PhpSpreadsheet\IOFactory;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
+use PhpOffice\PhpSpreadsheet\Writer\Xlsx;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
@@ -82,13 +86,19 @@ class ProgressionImportGroupeTest extends TestCase
         $this->acteur()->get("/api/v1/classes/{$classeVide->id}/progression/modele")->assertStatus(404);
     }
 
-    /** Construit un classeur au format du gabarit primaire, en-têtes en ligne 7, une feuille par matière. */
-    private function fichierGroupe(): string
+    /**
+     * Construit un classeur au format du gabarit primaire, en-têtes en ligne
+     * 7, une feuille par matière.
+     *
+     * @param  list<string>|null  $entetes  en-têtes à écrire ; ceux des
+     *                                      gabarits anglais d'origine par défaut.
+     */
+    private function fichierGroupe(?array $entetes = null): string
     {
         $spreadsheet = new Spreadsheet;
         $spreadsheet->removeSheetByIndex(0);
 
-        $entetes = ['Week', 'Date Planned', 'Date Taught', 'Duration', 'Topic', 'Sub-topic', 'Competency'];
+        $entetes ??= ['Week', 'Date Planned', 'Date Taught', 'Duration', 'Topic', 'Sub-topic', 'Competency'];
 
         foreach ([
             [$this->anglais, 'Nouns and Their Types', 'Common and Proper Nouns'],
@@ -106,7 +116,7 @@ class ProgressionImportGroupeTest extends TestCase
         }
 
         $chemin = tempnam(sys_get_temp_dir(), 'progression-groupe').'.xlsx';
-        (new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($spreadsheet))->save($chemin);
+        (new Xlsx($spreadsheet))->save($chemin);
 
         return $chemin;
     }
@@ -133,6 +143,69 @@ class ProgressionImportGroupeTest extends TestCase
         unlink($chemin);
     }
 
+    /**
+     * Le modèle est descendu, rempli, renvoyé : c'est le parcours réel de
+     * l'enseignant, et le seul qui prouve que les en-têtes bilingues
+     * produits par {@see ProgressionGabaritColonnes} sont relus par
+     * {@see ProgressionImport} — une traduction d'en-tête
+     * oubliée d'un côté casserait l'import sans qu'aucun autre test le voie.
+     */
+    public function test_le_modele_telecharge_se_reimporte_tel_quel(): void
+    {
+        $modele = $this->acteur()
+            ->get("/api/v1/classes/{$this->classe->id}/progression/modele")
+            ->assertOk();
+
+        $chemin = tempnam(sys_get_temp_dir(), 'modele-progression').'.xlsx';
+        file_put_contents($chemin, $modele->streamedContent());
+
+        // L'enseignant remplit une leçon sur la feuille de la première matière.
+        $classeur = IOFactory::load($chemin);
+        $feuille = $classeur->getSheetByName((string) $this->anglais->id.' English Language');
+        $this->assertNotNull($feuille, 'La feuille de la matière doit porter son id en préfixe.');
+        $colonnes = array_values(ProgressionGabaritColonnes::pour('primaire'));
+        $this->assertSame('Semaine / Week', $colonnes[0]);
+        $feuille->setCellValue('E8', 'Nouns and Their Types');
+        $feuille->setCellValue('F8', 'Common and Proper Nouns');
+        (new Xlsx($classeur))->save($chemin);
+
+        $reponse = $this->acteur()
+            ->post("/api/v1/classes/{$this->classe->id}/progression/import", [
+                'fichier' => new UploadedFile($chemin, 'modele-rempli.xlsx', null, null, true),
+            ])
+            ->assertOk();
+
+        $this->assertSame(1, $reponse->json('data.creees'));
+
+        $lecon = ProgressionItem::where('classe_matiere_id', $this->anglais->id)->firstOrFail();
+        $this->assertSame('Nouns and Their Types', $lecon->topic);
+        $this->assertSame('Common and Proper Nouns', $lecon->sous_topic);
+
+        unlink($chemin);
+    }
+
+    /** Un enseignant francophone qui retape ses en-têtes dans sa langue est relu sans erreur. */
+    public function test_les_entetes_en_francais_seul_sont_reconnus(): void
+    {
+        $chemin = $this->fichierGroupe([
+            'Semaine', 'Date prévue', 'Date réalisée', 'Durée', 'Thème', 'Sous-thème', 'Compétence',
+        ]);
+
+        $reponse = $this->acteur()
+            ->post("/api/v1/classes/{$this->classe->id}/progression/import", [
+                'fichier' => new UploadedFile($chemin, 'progression-fr.xlsx', null, null, true),
+            ])
+            ->assertOk();
+
+        $this->assertSame(2, $reponse->json('data.creees'));
+        $this->assertSame(
+            'Common and Proper Nouns',
+            ProgressionItem::where('classe_matiere_id', $this->anglais->id)->firstOrFail()->sous_topic,
+        );
+
+        unlink($chemin);
+    }
+
     public function test_une_feuille_au_titre_non_reconnu_est_ignoree_sans_bloquer_les_autres(): void
     {
         $spreadsheet = new Spreadsheet;
@@ -151,7 +224,7 @@ class ProgressionImportGroupeTest extends TestCase
         $feuilleInconnue->setCellValueByColumnAndRow(1, 1, 'Notes diverses');
 
         $chemin = tempnam(sys_get_temp_dir(), 'progression-groupe').'.xlsx';
-        (new \PhpOffice\PhpSpreadsheet\Writer\Xlsx($spreadsheet))->save($chemin);
+        (new Xlsx($spreadsheet))->save($chemin);
         $fichier = new UploadedFile($chemin, 'progression-groupe.xlsx', null, null, true);
 
         $reponse = $this->acteur()

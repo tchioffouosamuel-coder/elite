@@ -1,4 +1,5 @@
 import { http } from "@/shared/lib/http";
+import { telechargerFichier } from "@/shared/lib/download";
 import { estSecondaire, type TypeEcole } from "@/shared/lib/ecole";
 import type { ApiResponse } from "@/shared/types/api";
 
@@ -47,6 +48,8 @@ export interface SuiviSaisiesLigne {
   enseignant: string | null
   notes_attendues: number
   notes_saisies: number
+  /** Reste à saisir sur la séquence active, compté côté serveur. */
+  notes_manquantes: number
   notes_taux: number
   lecons_attendues: number
   lecons_faites: number
@@ -72,10 +75,14 @@ export async function fetchSuiviSaisies(classeId?: number, matiereId?: number): 
 
 export interface Palmares {
   trimestre: { id: number; libelle: string };
+  /** Le palmarès couvre plusieurs établissements du complexe : l'école distingue alors les lignes. */
+  multi_ecoles: boolean;
   eleves: {
     eleve_id: number;
     nom_complet: string;
     classe: string | null;
+    /** Renseignée seulement quand le palmarès couvre plusieurs établissements. */
+    ecole: string | null;
     moyenne: number;
     heures_non_justifiees: number;
   }[];
@@ -199,6 +206,30 @@ export async function ouvrirBulletinsClasse(
   return ouvrirPdf(endpoint(classeId, "bulletins", ecoleType), trimestreId);
 }
 
+/**
+ * Synthèse trimestrielle d'une classe : le tableau d'ensemble du conseil de
+ * classe (toute la classe en lignes, les matières en colonnes). Le PDF
+ * s'ouvre dans un onglet comme un bulletin ; le classeur se télécharge et se
+ * réimporte pour corriger les notes.
+ */
+export async function ouvrirSyntheseTrimestrielle(
+  classeId: number,
+  trimestreId?: number,
+): Promise<void> {
+  return ouvrirPdf(`/classes/${classeId}/synthese-trimestrielle/pdf`, trimestreId);
+}
+
+export async function telechargerSyntheseTrimestrielle(
+  classeId: number,
+  trimestreId?: number,
+): Promise<void> {
+  return telechargerFichier(
+    `/classes/${classeId}/synthese-trimestrielle/export`,
+    trimestreId ? { trimestre_id: trimestreId } : undefined,
+    "synthese-trimestrielle.xlsx",
+  );
+}
+
 export interface VerificationBulletin {
   eleve: { nom_complet: string; matricule: string | null };
   classe: string;
@@ -232,6 +263,10 @@ export interface AffectationMatiere {
   classe: string;
   matiere: string;
   taux_remplissage: number | null;
+  /** Notes restant à saisir sur la séquence active ; `null` s'il n'y en a pas. */
+  notes_manquantes: number | null;
+  notes_attendues: number | null;
+  notes_saisies: number | null;
 }
 
 export interface AffectationCompetence {
@@ -240,6 +275,10 @@ export interface AffectationCompetence {
   classe: string;
   competence: string;
   taux_remplissage: number | null;
+  /** Idem {@link AffectationMatiere}, volets de la compétence compris. */
+  notes_manquantes: number | null;
+  notes_attendues: number | null;
+  notes_saisies: number | null;
 }
 
 /** Affectations secondaire (classe↔matière) d'un agent précis, choisi par la direction. */

@@ -4,14 +4,13 @@ namespace App\Services;
 
 use App\Exports\NotesEnseignantExport;
 use App\Exports\NotesEnseignantSheet;
-use App\Models\Appreciation;
 use App\Models\ClasseCompetence;
 use App\Models\ClasseMatiere;
-use App\Models\Note;
 use App\Models\Personnel;
 use App\Models\Sequence;
 use App\Models\Trimestre;
 use App\Models\User;
+use App\Services\Concerns\EnregistreNotesEnLot;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
@@ -22,6 +21,8 @@ use Throwable;
 /** Un seul classeur, relu intégralement avant toute écriture de notes. */
 class NotesEnseignantService extends BaseService
 {
+    use EnregistreNotesEnLot;
+
     public function __construct(
         private readonly NoteService $secondaire,
         private readonly NotePrimaireService $primaire,
@@ -134,6 +135,10 @@ class NotesEnseignantService extends BaseService
                         $this->erreurFichier("La feuille {$nom} ne correspond pas à cet enseignant.");
                     }
                     [$lignes, $errors] = $this->lireSecondaire($cm, $rows, $nom);
+                    // La séquence est portée par chaque ligne : au secondaire le
+                    // classeur n'en couvre qu'une, mais l'écriture en lot est
+                    // partagée avec des classeurs multi-séquences.
+                    $lignes = array_map(fn (array $ligne) => $ligne + ['sequence_id' => $periode->id], $lignes);
                     $lots[] = ['affectation' => $cm, 'lignes' => $lignes];
                     array_push($erreurs, ...$errors);
                 } else {
@@ -148,7 +153,9 @@ class NotesEnseignantService extends BaseService
             $classeur->disconnectWorksheets();
         }
 
-        return $this->enregistrer($lots, $periode, $user, $confirmer, $erreurs);
+        $sequences = $periode instanceof Sequence ? collect([$periode]) : $periode->sequencesRetenues();
+
+        return $this->enregistrerLots($lots, $sequences, $user, $confirmer, $erreurs);
     }
 
     private function lireSecondaire(ClasseMatiere $cm, array $rows, string $nom): array
@@ -244,64 +251,5 @@ class NotesEnseignantService extends BaseService
         }
 
         return $lots;
-    }
-
-    private function enregistrer(array $lots, Sequence|Trimestre $periode, User $user, bool $confirmer, array $erreurs): array
-    {
-        return $this->transaction(function () use ($lots, $periode, $user, $confirmer, $erreurs) {
-            $schoolId = $lots[0]['affectation']->classe->school_id;
-            $sequences = $periode instanceof Sequence ? collect([$periode]) : $periode->sequencesRetenues();
-            abort_if($sequences->isEmpty(), 422, 'Aucune séquence configurée pour ce trimestre.');
-            foreach ($sequences->sortBy('id') as $sequence) {
-                Sequence::with('trimestre.anneeScolaire')->lockForUpdate()->findOrFail($sequence->id)
-                    ->verifierSaisieNotes($user, $schoolId);
-            }
-            $conflits = [];
-            $ecritures = [];
-            $appreciations = Appreciation::forSchool($schoolId)->pluck('label_fr', 'id');
-            foreach ($lots as $lot) {
-                $affectation = $lot['affectation'];
-                $secondaire = $affectation instanceof ClasseMatiere;
-                $champ = $secondaire ? 'classe_matiere_id' : 'classe_competence_id';
-                $maternelle = ! $secondaire && $this->primaire->parAppreciation($affectation);
-                $existantes = Note::where($champ, $affectation->id)->whereIn('sequence_id', $sequences->pluck('id'))
-                    ->lockForUpdate()->get()->keyBy(fn ($n) => "{$n->eleve_id}:{$n->sequence_id}:{$n->composante}");
-                $noms = $affectation->classe->eleves()->pluck('nom_complet', 'id');
-                foreach ($lot['lignes'] as $ligne) {
-                    $sequenceId = $secondaire ? $periode->id : $ligne['sequence_id'];
-                    $volet = $secondaire ? 'unique' : $ligne['composante'];
-                    $existante = $existantes->get("{$ligne['eleve_id']}:{$sequenceId}:{$volet}");
-                    $actuelle = $maternelle ? $existante?->appreciation_id : $existante?->valeur;
-                    $nouvelle = $maternelle ? $ligne['appreciation_id'] : $ligne['valeur'];
-                    if ($actuelle !== null && (float) $actuelle !== (float) $nouvelle) {
-                        $conflits[] = [
-                            'eleve_id' => $ligne['eleve_id'], 'nom_complet' => $noms->get($ligne['eleve_id']),
-                            'classe' => $affectation->classe->nom,
-                            'unite' => $secondaire ? $affectation->matiere->nom : $affectation->competence->label_fr,
-                            'composante' => $volet,
-                            'valeur_actuelle' => $maternelle ? $appreciations->get($actuelle) : (float) $actuelle,
-                            'valeur_fichier' => $maternelle ? $appreciations->get($nouvelle) : $nouvelle,
-                        ];
-                    }
-                    $ecritures[] = [
-                        ['eleve_id' => $ligne['eleve_id'], $champ => $affectation->id, 'sequence_id' => $sequenceId, 'composante' => $volet],
-                        ['valeur' => $maternelle ? null : $nouvelle, 'appreciation_id' => $maternelle ? $nouvelle : null,
-                            'saisi_par' => $user->personnel?->id],
-                    ];
-                }
-            }
-            $resultat = ['imported' => 0, 'failed' => count($erreurs), 'errors' => $erreurs,
-                'confirmation_requise' => $conflits !== [] && ! $confirmer, 'conflits' => $conflits];
-            if ($resultat['confirmation_requise']) {
-                return $resultat;
-            }
-            foreach ($ecritures as [$cle, $valeurs]) {
-                Note::updateOrCreate($cle, $valeurs);
-                $resultat['imported']++;
-            }
-            $resultat['conflits'] = [];
-
-            return $resultat;
-        });
     }
 }

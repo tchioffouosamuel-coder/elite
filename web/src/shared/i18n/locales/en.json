@@ -802,7 +802,8 @@
       "taux_recouvrement": "Recovery rate",
       "versements_recents": "Recent payments",
       "aucun_versement": "No payment on record.",
-      "encaisser": "Record a payment"
+      "encaisser": "Record a payment",
+      "montants_masques": "Amounts are only visible from the cash desk."
     },
     "photo_updated": "Photo updated.",
     "photo_deleted": "Photo deleted.",
@@ -866,6 +867,9 @@
   },
   "notes": {
     "ouverture_saisie": "Grade entry availability",
+    "reste_a_saisir": "Left to enter",
+    "a_saisir": "{{count}} to enter",
+    "a_jour": "Up to date",
     "sequence_numero": "Sequence {{numero}}",
     "ouverte": "Open",
     "fermee": "Closed",
@@ -876,6 +880,8 @@
     "observation_placeholder": "Teacher's observation…",
     "select_prompt": "Choose a subject and a sequence to display the grade sheet.",
     "saved": "{{count}} grade(s) saved.",
+    "autoriser": "Authorize re-edit",
+    "autoriser_ok": "The teacher can edit this sequence's grades again.",
     "trimestre": "Term",
     "bareme_hint": "Subject marked out of {{bareme}}, split per assessment area and per sequence as follows: {{repartition}}.",
     "saisir": "Enter marks",
@@ -898,7 +904,10 @@
     "tendance_progression": "Improving",
     "tendance_stagnation": "Steady",
     "tendance_baisse": "Declining",
-    "tendance_indisponible": "Not enough data"
+    "tendance_indisponible": "Not enough data",
+    "note_manquante": "Missing grade",
+    "bloque_titre": "Grades unavailable",
+    "bloque_message": "A balance of {{montant}} is still owed. Settle it at the school's cash desk to view sequence grades."
   },
   "avis": {
     "title": "Feedback space",
@@ -1036,7 +1045,14 @@
     "search_classe": "Search a class…",
     "empty_classe": "No class available.",
     "search_eleve": "Search a student…",
-    "empty_classement": "No student in this class."
+    "empty_classement": "No student in this class.",
+    "synthese": "Termly summary",
+    "synthese_description": "The whole class in rows, each subject in columns: sequence marks, term mark and average. The Excel workbook can be re-imported to correct marks — never averages, which are derived from them.",
+    "synthese_pdf": "Download the PDF",
+    "synthese_excel": "Download the workbook",
+    "synthese_import": "Import corrections",
+    "synthese_import_title": "Correct marks from the summary",
+    "ecole": "School"
   },
   "alerts": {
     "sanction_deleted": "Sanction deleted.",
@@ -1441,11 +1457,29 @@
     "recherche_classe": "Search for a class…",
     "sequence_libre": "No set sequence",
     "traitee": "Covered",
+    "traitee_le": "Covered on {{date}}",
     "validee_par": "Validated by {{nom}}",
     "avancement": "{{traitees}} of {{lecons}} lesson(s) covered",
     "fiche_partagee": "Shared with your other classes at this level",
     "saved": "Syllabus saved ({{count}} lesson(s)).",
     "lecon": "Lesson",
+    "champs": {
+      "topic": "Topic",
+      "duree": "Duration",
+      "periodes": "Periods",
+      "sous_topic": "Sub-topic",
+      "competence": "Competency",
+      "expected_learning_outcomes": "Learning Outcomes",
+      "entry_behaviour": "Entry Behaviour",
+      "teaching_aids": "Teaching Aids",
+      "resources": "Resources / Teaching Aids",
+      "teaching_learning_strategies": "Teaching / Strategy",
+      "facilitators_activities": "Teacher's Activities",
+      "learners_activities": "Learners' Activities",
+      "assessment": "Assessment",
+      "assignment": "Assignment",
+      "remarks": "Remarks"
+    },
     "importer_fiche": "Import sheet",
     "import_titre": "Import the progression sheet",
     "import_format": "Workbook in the school's format: headers on row 6, one row per lesson. Only the first sheet is read.",

@@ -21,6 +21,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
@@ -38,8 +39,18 @@ class EmploiDuTempsController extends Controller
     public function index(int $classeId): JsonResponse
     {
         $classe = $this->classe($classeId);
+        $perimetre = request()->user()->perimetre();
+        $grille = $this->service->grille($classe);
 
-        return ApiResponse::success($this->service->grille($classe)->map(EmploiDuTempsService::presenter(...)));
+        // Un enseignant qui n'est pas titulaire de la classe ne doit voir que
+        // ses propres créneaux de matière ; les créneaux sans matière (vie
+        // scolaire, événements) restent visibles à tous.
+        if ($perimetre->matieresRestreintesDans($classe->id)) {
+            $grille = $grille->filter(fn (EmploiDuTemps $creneau) => $creneau->classe_matiere_id === null
+                || $creneau->classeMatiere?->personnel_id === $perimetre->personnelId());
+        }
+
+        return ApiResponse::success($grille->map(EmploiDuTempsService::presenter(...))->values());
     }
 
     public function classes(Request $request): JsonResponse
@@ -262,8 +273,8 @@ class EmploiDuTempsController extends Controller
         ]);
 
         $trimestre = $data['trimestre_id'] ?? null
-            ? Trimestre::whereHas('anneeScolaire', fn($q) => $q->where('school_id', $classe->school_id))
-            ->find($data['trimestre_id'])
+            ? Trimestre::whereHas('anneeScolaire', fn ($q) => $q->where('school_id', $classe->school_id))
+                ->find($data['trimestre_id'])
             : null;
 
         $creees = $this->service->genererSeances(
@@ -288,8 +299,8 @@ class EmploiDuTempsController extends Controller
         ]);
 
         $trimestre = $data['trimestre_id'] ?? null
-            ? Trimestre::whereHas('anneeScolaire', fn($q) => $q->where('school_id', $classe->school_id))
-            ->find($data['trimestre_id'])
+            ? Trimestre::whereHas('anneeScolaire', fn ($q) => $q->where('school_id', $classe->school_id))
+                ->find($data['trimestre_id'])
             : null;
 
         $supprimees = $this->service->supprimerSeances(
@@ -324,7 +335,7 @@ class EmploiDuTempsController extends Controller
             'matieres_introuvables' => $import->matieresIntrouvables,
             'enseignants_introuvables' => $import->enseignantsIntrouvables,
             'classes_introuvables' => $import->classesIntrouvables,
-        ], $import->importedCount . ' créneau(x) importé(s).');
+        ], $import->importedCount.' créneau(x) importé(s).');
     }
 
     /** Export au format relu par import() : même fichier pour sauvegarder, corriger en masse et réimporter. */
@@ -334,7 +345,7 @@ class EmploiDuTempsController extends Controller
 
         return Excel::download(
             new EmploiDuTempsExport($classe),
-            'emploi-du-temps-' . Str::slug($classe->nom) . '.xlsx',
+            'emploi-du-temps-'.Str::slug($classe->nom).'.xlsx',
         );
     }
 
@@ -342,11 +353,11 @@ class EmploiDuTempsController extends Controller
     {
         $classe = $this->classe($classeId);
         [$annee, $creneaux] = $this->donneesPdf($classe);
-        $filename = 'emploi-du-temps-' . Str::slug($classe->nom) . '.pdf';
+        $filename = 'emploi-du-temps-'.Str::slug($classe->nom).'.pdf';
 
         return response($this->pdf->build($classe, $annee, $creneaux), 200, [
             'Content-Type' => 'application/pdf',
-            'Content-Disposition' => 'attachment; filename="' . $filename . '"',
+            'Content-Disposition' => 'attachment; filename="'.$filename.'"',
         ]);
     }
 
@@ -355,13 +366,13 @@ class EmploiDuTempsController extends Controller
     {
         $classe = $this->classe($classeId);
         [$annee, $creneaux] = $this->donneesPdf($classe);
-        $filename = 'emploi-du-temps-' . Str::slug($classe->nom) . '.pdf';
-        $chemin = storage_path('app/' . $filename);
+        $filename = 'emploi-du-temps-'.Str::slug($classe->nom).'.pdf';
+        $chemin = storage_path('app/'.$filename);
 
         file_put_contents($chemin, $this->pdf->build($classe, $annee, $creneaux));
         try {
             $document = $this->bibliotheque->uploader(
-                ['titre' => 'Emploi du temps / Timetable - ' . $classe->nom . ' - ' . $annee->libelle, 'description' => 'Document généré automatiquement / Automatically generated document', 'school_ids' => [$classe->school_id]],
+                ['titre' => 'Emploi du temps / Timetable - '.$classe->nom.' - '.$annee->libelle, 'description' => 'Document généré automatiquement / Automatically generated document', 'school_ids' => [$classe->school_id]],
                 new UploadedFile($chemin, $filename, 'application/pdf', null, true),
                 $request->user()?->id,
             );
@@ -372,7 +383,7 @@ class EmploiDuTempsController extends Controller
         return ApiResponse::created(['id' => $document->id], 'Emploi du temps ajouté à la bibliothèque.');
     }
 
-    /** @return array{0: AnneeScolaire, 1: \Illuminate\Support\Collection} */
+    /** @return array{0: AnneeScolaire, 1: Collection} */
     private function donneesPdf(Classe $classe): array
     {
         $annee = AnneeScolaire::where('school_id', $classe->school_id)->where('is_active', true)->firstOrFail();
@@ -405,10 +416,10 @@ class EmploiDuTempsController extends Controller
         }
 
         $associees = collect($data['classes_associees'] ?? [])
-            ->map(fn($id) => (int) $id)
+            ->map(fn ($id) => (int) $id)
             // La classe porteuse n'a pas à figurer parmi celles qui la
             // rejoignent : elle y serait comptée deux fois à l'appel.
-            ->reject(fn(int $id) => $id === $classe->id)
+            ->reject(fn (int $id) => $id === $classe->id)
             ->unique()
             ->values();
 
@@ -480,11 +491,11 @@ class EmploiDuTempsController extends Controller
         $classesDuGroupe = TroncCommunGroupe::forSchool($classe->school_id)
             ->where('matiere_id', $affectation->matiere_id)
             ->where('personnel_id', $affectation->personnel_id)
-            ->whereHas('classes', fn($query) => $query->where('classes.id', $classe->id))
+            ->whereHas('classes', fn ($query) => $query->where('classes.id', $classe->id))
             ->with('classes:id')
             ->get()
-            ->flatMap(fn(TroncCommunGroupe $groupe) => $groupe->classes->pluck('id'))
-            ->reject(fn(int $id) => $id === $classe->id)
+            ->flatMap(fn (TroncCommunGroupe $groupe) => $groupe->classes->pluck('id'))
+            ->reject(fn (int $id) => $id === $classe->id)
             ->values();
 
         return collect($data['classes_associees'])->concat($classesDuGroupe)->unique()->values()->all();

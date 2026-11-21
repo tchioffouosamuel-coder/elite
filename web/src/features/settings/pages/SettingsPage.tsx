@@ -175,15 +175,18 @@ export function SettingsPage() {
                       <div className="relative">
                         <input
                           type={s.type === 'text' ? 'text' : s.type === 'date' ? 'date' : 'number'}
-                          min={s.key === 'seuil_insolvabilite' ? 0 : undefined}
+                          min={s.key === 'seuil_insolvabilite' || s.key === 'seuil_blocage_notes' ? 0 : undefined}
                           max={s.key === 'seuil_insolvabilite' ? 100 : undefined}
-                          step={s.type === 'text' || s.type === 'date' ? undefined : '0.5'}
+                          step={s.type === 'text' || s.type === 'date' ? undefined : s.key === 'seuil_blocage_notes' ? '1' : '0.5'}
                           value={valeurs[s.key] ?? ''}
                           onChange={(e) => setValeurs((v) => ({ ...v, [s.key]: e.target.value }))}
-                          className="w-full rounded-xl border border-navy-200 bg-white px-3.5 py-2.5 pr-10 text-sm shadow-soft focus:border-navy-400 focus:outline-none focus:ring-4 focus:ring-navy-100"
+                          className="w-full rounded-xl border border-navy-200 bg-white px-3.5 py-2.5 pr-14 text-sm shadow-soft focus:border-navy-400 focus:outline-none focus:ring-4 focus:ring-navy-100"
                         />
                         {s.key === 'seuil_insolvabilite' && (
                           <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm font-semibold text-navy-400">%</span>
+                        )}
+                        {s.key === 'seuil_blocage_notes' && (
+                          <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center text-sm font-semibold text-navy-400">FCFA</span>
                         )}
                       </div>
                     )}

@@ -362,14 +362,23 @@ export interface MatiereNotesEnfant {
   tendance: TendanceNote;
 }
 
-/** Jamais de moyenne trimestrielle ici : réservée au bulletin officiel publié (cf. ParentEspaceController::notes()). */
+/**
+ * Jamais de moyenne trimestrielle ici : réservée au bulletin officiel publié
+ * (cf. ParentEspaceController::notes()).
+ *
+ * `bloque` : l'établissement masque les notes de séquence tant que l'arriéré
+ * dépasse son seuil (réglage `seuil_blocage_notes`) — seuls `bloque` et
+ * `reste_a_payer` sont alors renseignés, le reste de la forme est absent.
+ */
 export interface NotesSequenceEnfant {
-  eleve: { id: number; nom_complet: string };
-  trimestre: { id: number; libelle: string };
-  sequences: { id: number; libelle: string }[];
+  bloque?: true;
+  reste_a_payer?: number;
+  eleve?: { id: number; nom_complet: string };
+  trimestre?: { id: number; libelle: string };
+  sequences?: { id: number; libelle: string }[];
   matieres?: MatiereNotesEnfant[];
   competences?: MatiereNotesEnfant[];
-  tendance_generale: TendanceNote;
+  tendance_generale?: TendanceNote;
 }
 
 export async function fetchNotesSequenceEnfant(

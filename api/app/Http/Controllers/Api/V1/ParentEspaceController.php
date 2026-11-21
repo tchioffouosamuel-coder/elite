@@ -4,6 +4,8 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Helpers\ApiResponse;
 use App\Http\Controllers\Controller;
+use App\Http\Resources\Api\V1\SanctionResource;
+use App\Http\Resources\Api\V1\VisiteInfirmerieResource;
 use App\Models\AnneeScolaire;
 use App\Models\BibliothequeDocument;
 use App\Models\BulletinPublication;
@@ -11,8 +13,8 @@ use App\Models\ClasseMatiere;
 use App\Models\Eleve;
 use App\Models\ModificationEleve;
 use App\Models\Moratoire;
-use App\Models\Observation;
 use App\Models\Note;
+use App\Models\Observation;
 use App\Models\Presence;
 use App\Models\Sanction;
 use App\Models\Sequence;
@@ -21,23 +23,21 @@ use App\Models\Trimestre;
 use App\Models\Tuteur;
 use App\Models\TuteurTelephone;
 use App\Models\VisiteInfirmerie;
-use App\Http\Resources\Api\V1\SanctionResource;
-use App\Http\Resources\Api\V1\VisiteInfirmerieResource;
+use App\Services\BibliothequeService;
 use App\Services\BulletinPrimaireService;
 use App\Services\BulletinService;
+use App\Services\DisciplineService;
+use App\Services\EcheancierService;
 use App\Services\EleveService;
 use App\Services\EmploiDuTempsService;
 use App\Services\JustificationAbsenceService;
-use App\Services\BibliothequeService;
 use App\Services\ModificationEleveService;
-use App\Services\MoyenneService;
 use App\Services\MoyennePrimaireService;
+use App\Services\MoyenneService;
 use App\Services\ObservationService;
-use App\Services\DisciplineService;
-use App\Services\ProgressionService;
-use App\Services\EcheancierService;
-use App\Services\ScolariteService;
 use App\Services\PreinscriptionService;
+use App\Services\ProgressionService;
+use App\Services\ScolariteService;
 use App\Support\ParentAccess;
 use App\Support\Pdf\BulletinGenerator;
 use App\Support\Pdf\BulletinPrimaireGenerator;
@@ -114,25 +114,25 @@ class ParentEspaceController extends Controller
         $champsTuteur = $tuteur ? $this->champsManquantsTuteur($tuteur) : [];
 
         $champsEnfants = $enfants
-            ->map(fn(Eleve $e) => [
+            ->map(fn (Eleve $e) => [
                 'id' => $e->id,
                 'nom_complet' => $e->nom_complet,
                 'champs' => $this->champsManquantsEleve($e),
             ])
-            ->filter(fn(array $x) => $x['champs'] !== [])
+            ->filter(fn (array $x) => $x['champs'] !== [])
             ->values();
 
         return ApiResponse::success([
             'tuteur' => $tuteur ? ['id' => $tuteur->id, 'champs' => $champsTuteur] : null,
             'enfants' => $champsEnfants,
-            'total' => count($champsTuteur) + $champsEnfants->sum(fn(array $x) => count($x['champs'])),
+            'total' => count($champsTuteur) + $champsEnfants->sum(fn (array $x) => count($x['champs'])),
         ]);
     }
 
     /** @return list<string> */
     private function champsManquantsEleve(Eleve $e): array
     {
-        $champs = array_values(array_filter(self::CHAMPS_ELEVE, fn(string $champ) => blank($e->{$champ})));
+        $champs = array_values(array_filter(self::CHAMPS_ELEVE, fn (string $champ) => blank($e->{$champ})));
 
         if (blank($e->photo_path)) {
             $champs[] = 'photo';
@@ -171,7 +171,7 @@ class ParentEspaceController extends Controller
         $classeIds = $enfants->pluck('classe_id')->filter()->unique()->values()->all();
         $documents = $this->bibliotheque->listerPourParent($ecoleIds, $classeIds);
 
-        return ApiResponse::success($documents->map(fn(BibliothequeDocument $d) => [
+        return ApiResponse::success($documents->map(fn (BibliothequeDocument $d) => [
             'id' => $d->id,
             'titre' => $d->titre,
             'description' => $d->description,
@@ -189,12 +189,12 @@ class ParentEspaceController extends Controller
     {
         $enfants = ParentAccess::enfants($request->user());
 
-        return ApiResponse::success($enfants->map(fn(Eleve $e) => [
+        return ApiResponse::success($enfants->map(fn (Eleve $e) => [
             'id' => $e->id,
             'matricule' => $e->matricule,
             'nom_complet' => $e->nom_complet,
             'sexe' => $e->sexe,
-            'photo_url' => $e->photo_path ? asset('storage/' . $e->photo_path) : null,
+            'photo_url' => $e->photo_path ? asset('storage/'.$e->photo_path) : null,
             'classe' => $e->classe ? ['id' => $e->classe->id, 'nom' => $e->classe->nom] : null,
             'school' => $e->school ? ['id' => $e->school->id, 'name' => $e->school->name] : null,
         ]));
@@ -219,8 +219,8 @@ class ParentEspaceController extends Controller
             'lieu_naissance' => $e->lieu_naissance,
             'nationalite' => $e->nationalite,
             'adresse' => $e->adresse,
-            'photo_url' => $e->photo_path ? asset('storage/' . $e->photo_path) : null,
-            'photo_tenue_url' => $e->photo_tenue_path ? asset('storage/' . $e->photo_tenue_path) : null,
+            'photo_url' => $e->photo_path ? asset('storage/'.$e->photo_path) : null,
+            'photo_tenue_url' => $e->photo_tenue_path ? asset('storage/'.$e->photo_tenue_path) : null,
             'redoublant' => (bool) $e->redoublant,
             'statut' => $e->statut,
             'classe' => $e->classe ? ['id' => $e->classe->id, 'nom' => $e->classe->nom, 'sous_systeme' => $e->classe->sousSysteme?->nom] : null,
@@ -236,11 +236,11 @@ class ParentEspaceController extends Controller
                 'aptitude' => $e->aptitude,
                 'allergies' => $e->allergies,
             ],
-            'tuteurs' => $e->tuteurs->map(fn(Tuteur $t) => [
+            'tuteurs' => $e->tuteurs->map(fn (Tuteur $t) => [
                 'id' => $t->id,
                 'nom_complet' => $t->nom_complet,
                 'telephone' => $t->telephone,
-                'telephones' => $t->telephones->map(fn($tel) => ['numero' => $tel->numero, 'is_principal' => (bool) $tel->is_principal])->values(),
+                'telephones' => $t->telephones->map(fn ($tel) => ['numero' => $tel->numero, 'is_principal' => (bool) $tel->is_principal])->values(),
                 'email' => $t->email,
                 'profession' => $t->profession,
                 'lieu_service' => $t->lieu_service,
@@ -278,7 +278,7 @@ class ParentEspaceController extends Controller
 
         $aAppliquer = collect($data)
             ->only(self::CHAMPS_ELEVE)
-            ->filter(fn($valeur, string $champ) => blank($e->{$champ}))
+            ->filter(fn ($valeur, string $champ) => blank($e->{$champ}))
             ->all();
 
         if ($aAppliquer === []) {
@@ -308,7 +308,7 @@ class ParentEspaceController extends Controller
 
         $e = $this->eleves->updatePhoto($e, $request->file('photo'));
 
-        return ApiResponse::success(['photo_url' => asset('storage/' . $e->photo_path)], 'Photo ajoutée.');
+        return ApiResponse::success(['photo_url' => asset('storage/'.$e->photo_path)], 'Photo ajoutée.');
     }
 
     /**
@@ -335,7 +335,7 @@ class ParentEspaceController extends Controller
 
         $aAppliquer = collect($data)
             ->only(['email', 'profession', 'lieu_service', 'adresse'])
-            ->filter(fn($valeur, string $champ) => blank($tuteur->{$champ}))
+            ->filter(fn ($valeur, string $champ) => blank($tuteur->{$champ}))
             ->all();
 
         $tuteur->fill($aAppliquer)->save();
@@ -363,7 +363,7 @@ class ParentEspaceController extends Controller
         $dossier = $this->scolarite->dossier($e, $annee);
         $dossier->loadMissing([
             'fraisAnnexes',
-            'versements' => fn($q) => $q->valides()->with('lignes'),
+            'versements' => fn ($q) => $q->valides()->with('lignes'),
             'busAffectations.trajet',
             'busAffectations.arret',
             'busAffectations.anneeScolaire',
@@ -391,7 +391,7 @@ class ParentEspaceController extends Controller
             // qui reste sur chaque tranche. `actif` à faux quand l'école n'a
             // pas découpé son année — l'écran affiche alors la seule date limite.
             'echeancier' => $this->echeancier->pourDossier($dossier),
-            'versements' => $dossier->versements->whereNull('annule_le')->map(fn($v) => [
+            'versements' => $dossier->versements->whereNull('annule_le')->map(fn ($v) => [
                 'numero_recu' => $v->numero_recu,
                 'date_versement' => $v->date_versement?->format('Y-m-d'),
                 'montant' => $v->montant,
@@ -440,7 +440,7 @@ class ParentEspaceController extends Controller
 
         return response($this->emploiDuTempsPdf->build($e->classe, $annee, $this->emploiDuTemps->grille($e->classe)), 200, [
             'Content-Type' => 'application/pdf',
-            'Content-Disposition' => 'attachment; filename="emploi-du-temps-' . $e->classe->id . '.pdf"',
+            'Content-Disposition' => 'attachment; filename="emploi-du-temps-'.$e->classe->id.'.pdf"',
         ]);
     }
 
@@ -504,7 +504,7 @@ class ParentEspaceController extends Controller
      * (bulletin) restent soumis à l'activation par l'admin
      * ({@see bulletin()}) ; la séquence, elle, est toujours visible dès
      * qu'une note existe — sauf si ce tuteur a été désactivé pour cet enfant
-     * ({@see \App\Support\ParentAccess::peutVoirResultats()}).
+     * ({@see ParentAccess::peutVoirResultats()}).
      */
     public function notes(Request $request, int $eleveId): JsonResponse
     {
@@ -519,6 +519,11 @@ class ParentEspaceController extends Controller
         }
 
         $school = $eleve->classe->school;
+
+        $blocage = $this->blocageNotesPourImpaye($eleve);
+        if ($blocage !== null) {
+            return ApiResponse::success($blocage);
+        }
 
         $trimestre = $request->integer('trimestre_id')
             ? Trimestre::whereHas('anneeScolaire', fn ($q) => $q->where('school_id', $school->id))->findOrFail($request->integer('trimestre_id'))
@@ -537,6 +542,37 @@ class ParentEspaceController extends Controller
             'sequences' => $sequences->map(fn ($s) => ['id' => $s->id, 'libelle' => $s->libelle])->values(),
             ...$donnees,
         ]);
+    }
+
+    /**
+     * Masque les notes de séquence tant que l'arriéré dépasse le seuil fixé
+     * par l'établissement (`seuil_blocage_notes`, 0 = désactivé) — incitation
+     * à régulariser, sans toucher au bulletin officiel ni à la caisse elle-même.
+     * `null` quand rien ne bloque : la réponse normale de {@see notes()} suit.
+     *
+     * @return array{bloque: true, reste_a_payer: float}|null
+     */
+    private function blocageNotesPourImpaye(Eleve $eleve): ?array
+    {
+        $seuil = (float) Setting::get($eleve->school_id, 'seuil_blocage_notes', 0);
+
+        if ($seuil <= 0) {
+            return null;
+        }
+
+        $annee = $this->anneeActive($eleve->school_id);
+
+        if (! $annee) {
+            return null;
+        }
+
+        $resteAPayer = (float) $this->scolarite->dossier($eleve, $annee)->reste_a_payer;
+
+        if ($resteAPayer <= $seuil) {
+            return null;
+        }
+
+        return ['bloque' => true, 'reste_a_payer' => $resteAPayer];
     }
 
     /**
@@ -596,7 +632,7 @@ class ParentEspaceController extends Controller
             ->get()
             ->groupBy('classe_matiere_id');
 
-        $matieres = $affectations->map(function ($cm) use ($eleve, $trimestre, $sequences, $notes, $courante, $precedente) {
+        $matieres = $affectations->map(function ($cm) use ($sequences, $notes, $courante, $precedente) {
             $notesMatiere = ($notes->get($cm->id) ?? collect())->keyBy('sequence_id');
             $valeurCourante = $courante ? $notesMatiere->get($courante->id)?->valeur : null;
             $valeurPrecedente = $precedente ? $notesMatiere->get($precedente->id)?->valeur : null;
@@ -718,8 +754,8 @@ class ParentEspaceController extends Controller
         }
 
         $trimestre = $request->integer('trimestre_id')
-            ? Trimestre::whereHas('anneeScolaire', fn($q) => $q->where('school_id', $e->school_id))->findOrFail($request->integer('trimestre_id'))
-            : Trimestre::whereHas('anneeScolaire', fn($q) => $q->where('school_id', $e->school_id))->where('is_active', true)->firstOrFail();
+            ? Trimestre::whereHas('anneeScolaire', fn ($q) => $q->where('school_id', $e->school_id))->findOrFail($request->integer('trimestre_id'))
+            : Trimestre::whereHas('anneeScolaire', fn ($q) => $q->where('school_id', $e->school_id))->where('is_active', true)->firstOrFail();
 
         // Un parent ne voit un bulletin qu'une fois le conseil de classe tenu
         // et la classe publiée par le personnel (cf. BulletinController::publier) —
@@ -746,7 +782,7 @@ class ParentEspaceController extends Controller
 
         return response($pdf, 200, [
             'Content-Type' => 'application/pdf',
-            'Content-Disposition' => 'inline; filename="bulletin-' . Str::slug($e->nom_complet) . '.pdf"',
+            'Content-Disposition' => 'inline; filename="bulletin-'.Str::slug($e->nom_complet).'.pdf"',
         ]);
     }
 
@@ -821,11 +857,11 @@ class ParentEspaceController extends Controller
         $absences = Presence::where('eleve_id', $e->id)
             ->whereIn('statut', ['absent', 'retard'])
             ->with('seance:id,date_seance,heure_debut,classe_id')
-            ->whereHas('seance', fn($q) => $q->orderByDesc('date_seance'))
+            ->whereHas('seance', fn ($q) => $q->orderByDesc('date_seance'))
             ->get()
-            ->sortByDesc(fn($p) => $p->seance->date_seance)
+            ->sortByDesc(fn ($p) => $p->seance->date_seance)
             ->values()
-            ->map(fn(Presence $p) => [
+            ->map(fn (Presence $p) => [
                 'date' => $p->seance->date_seance?->format('Y-m-d'),
                 'statut' => $p->statut,
                 'motif' => $p->motif,
@@ -841,7 +877,7 @@ class ParentEspaceController extends Controller
     {
         $e = ParentAccess::assertEnfant($request->user(), $eleveId);
 
-        return ApiResponse::success($this->justifications->pourEnfant($e->id)->map(fn($j) => [
+        return ApiResponse::success($this->justifications->pourEnfant($e->id)->map(fn ($j) => [
             'id' => $j->id,
             'date_debut' => $j->date_debut->format('Y-m-d'),
             'date_fin' => $j->date_fin->format('Y-m-d'),
@@ -881,7 +917,7 @@ class ParentEspaceController extends Controller
             ->with('user:id,name')
             ->latest()
             ->get()
-            ->map(fn(Observation $o) => [
+            ->map(fn (Observation $o) => [
                 'id' => $o->id,
                 'contenu' => $o->contenu,
                 'auteur' => $o->user?->name,

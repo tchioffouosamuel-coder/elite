@@ -51,18 +51,26 @@ class NotePrimaireController extends Controller
             ->with(['classe.school', 'competence'])
             ->findOrFail($classeCompetenceId);
 
-        if (! $this->service->peutSaisir($request->user(), $classeCompetence)) {
+        if (! $this->service->estEnseignantAssigne($request->user(), $classeCompetence)) {
             return ApiResponse::forbidden("Vous n'êtes pas le titulaire de cette classe.");
+        }
+
+        // La grille couvre tout un trimestre d'un coup : chaque séquence visée
+        // par le lot est verrouillée séparément — l'une peut encore manquer de
+        // notes pendant qu'une autre, déjà complète, exige une dérogation.
+        $sequenceIds = collect($request->input('notes'))->pluck('sequence_id')->unique();
+        $sequencesTouchees = Sequence::whereIn('id', $sequenceIds)->with('trimestre')->get();
+
+        foreach ($sequencesTouchees as $sequence) {
+            if (! $this->service->peutModifierSequence($request->user(), $classeCompetence, $sequence)) {
+                return ApiResponse::forbidden("Les notes de la séquence « {$sequence->libelle} » sont déjà complètes : demandez une autorisation de modification à la direction.");
+            }
         }
 
         // Un enseignant ne note que le trimestre actif ; la direction peut
         // encore corriger un trimestre clos (cf. User::peutSaisirHorsTrimestreActif()).
-        // La grille couvre tout un trimestre d'un coup : toutes les séquences
-        // visées par le lot doivent en faire partie, pas seulement la première.
         if (! $request->user()->peutSaisirHorsTrimestreActif()) {
-            $sequenceIds = collect($request->input('notes'))->pluck('sequence_id')->unique();
-            $toutesActives = Sequence::whereIn('id', $sequenceIds)->with('trimestre')->get()
-                ->every(fn (Sequence $s) => (bool) $s->trimestre?->is_active);
+            $toutesActives = $sequencesTouchees->every(fn (Sequence $s) => (bool) $s->trimestre?->is_active);
 
             if (! $toutesActives) {
                 return ApiResponse::forbidden("Ce trimestre n'est plus actif : seule la direction peut encore y modifier des notes.");
@@ -89,6 +97,12 @@ class NotePrimaireController extends Controller
         }
 
         $count = $this->service->sauvegarderEnLot($classeCompetence, $request->input('notes'), $request->user());
+
+        if ($request->user()->personnel) {
+            foreach ($sequencesTouchees as $sequence) {
+                $this->service->consommerAutorisation($classeCompetence, $sequence->id, $request->user()->personnel->id);
+            }
+        }
 
         return ApiResponse::success(['saved' => $count], "{$count} note(s) enregistrée(s).");
     }
@@ -140,7 +154,7 @@ class NotePrimaireController extends Controller
         $classeCompetence = ClasseCompetence::forSchool(Tenant::schoolIds())
             ->with(['classe.school', 'competence'])->findOrFail($classeCompetenceId);
 
-        if (! $this->service->peutSaisir($request->user(), $classeCompetence)) {
+        if (! $this->service->estEnseignantAssigne($request->user(), $classeCompetence)) {
             return ApiResponse::forbidden("Vous n'êtes pas le titulaire de cette classe.");
         }
 
@@ -149,6 +163,15 @@ class NotePrimaireController extends Controller
         $trimestre = $this->resoudreTrimestre($request, $classeCompetence->classe->school_id);
         if (! $trimestre) {
             return ApiResponse::error('Aucun trimestre actif pour cet établissement.', 422);
+        }
+
+        // L'import couvre tout le trimestre : chaque séquence retenue est
+        // verrouillée séparément, comme sur bulkStore().
+        $sequences = $trimestre->sequencesRetenues()->values();
+        foreach ($sequences as $sequence) {
+            if (! $this->service->peutModifierSequence($request->user(), $classeCompetence, $sequence)) {
+                return ApiResponse::forbidden("Les notes de la séquence « {$sequence->libelle} » sont déjà complètes : demandez une autorisation de modification à la direction.");
+            }
         }
 
         $result = $this->service->importerDepuisExcel(
@@ -164,7 +187,35 @@ class NotePrimaireController extends Controller
             );
         }
 
+        if ($request->user()->personnel) {
+            foreach ($sequences as $sequence) {
+                $this->service->consommerAutorisation($classeCompetence, $sequence->id, $request->user()->personnel->id);
+            }
+        }
+
         return ApiResponse::success($result, "{$result['imported']} note(s) importée(s).");
+    }
+
+    /**
+     * La direction accorde une dérogation au titulaire/enseignant assigné
+     * pour ressaisir les notes d'une séquence déjà complète — elle ne les
+     * modifie jamais elle-même (cf. {@see NotePrimaireService::accorderAutorisation()}).
+     */
+    public function autoriser(Request $request, int $classeCompetenceId): JsonResponse
+    {
+        $classeCompetence = ClasseCompetence::forSchool(Tenant::schoolIds())
+            ->with(['classe.school', 'competence'])->findOrFail($classeCompetenceId);
+
+        $data = $request->validate(['sequence_id' => ['required', 'integer']]);
+
+        $sequence = Sequence::whereHas(
+            'trimestre.anneeScolaire',
+            fn ($q) => $q->where('school_id', $classeCompetence->classe->school_id)
+        )->findOrFail($data['sequence_id']);
+
+        $this->service->accorderAutorisation($classeCompetence, $sequence, $request->user());
+
+        return ApiResponse::success(message: "L'enseignant assigné peut de nouveau modifier les notes de cette séquence.");
     }
 
     /** @return list<string> noms de colonnes « {Volet} S{ordre} », dans l'ordre volet puis séquence. */

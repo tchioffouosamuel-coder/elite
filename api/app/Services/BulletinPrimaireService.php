@@ -311,6 +311,7 @@ class BulletinPrimaireService extends BaseService
             'moyenne_generale' => $general['moyenne'],
             'rang' => $classement->first(fn ($r) => $r['eleve']->id === $eleve->id)['rang'] ?? null,
             'appreciation_generale' => $this->appreciationGenerale($general['moyenne']),
+            'appreciation_generale_en' => $this->appreciationGenerale($general['moyenne'], 'en'),
             'jours_justifies' => (int) ($jours[$eleve->id]['jours_justifies'] ?? 0),
             'jours_non_justifies' => (int) ($jours[$eleve->id]['jours_non_justifies'] ?? 0),
         ];
@@ -323,15 +324,23 @@ class BulletinPrimaireService extends BaseService
         'pratique' => ['fr' => 'Pratique', 'en' => 'Pract.'],
     ];
 
-    private function appreciationGenerale(?float $moyenne): string
+    /**
+     * Rendue dans les deux langues (`appreciation_generale` /
+     * `_en`) : elle s'affiche en toutes lettres dans le cartouche de
+     * décision, et c'est le générateur qui sait de quel sous-système relève
+     * la classe.
+     */
+    private function appreciationGenerale(?float $moyenne, string $langue = 'fr'): string
     {
+        $anglais = $langue === 'en';
+
         return match (true) {
             $moyenne === null => '—',
-            $moyenne >= 16 => 'Excellent',
-            $moyenne >= 14 => 'Très bien',
-            $moyenne >= 12 => 'Bien',
-            $moyenne >= 10 => 'Assez bien',
-            default => 'Insuffisant',
+            $moyenne >= 16 => 'Excellent', // identique dans les deux langues
+            $moyenne >= 14 => $anglais ? 'Very good' : 'Très bien',
+            $moyenne >= 12 => $anglais ? 'Good' : 'Bien',
+            $moyenne >= 10 => $anglais ? 'Fairly good' : 'Assez bien',
+            default => $anglais ? 'Unsatisfactory' : 'Insuffisant',
         };
     }
 }

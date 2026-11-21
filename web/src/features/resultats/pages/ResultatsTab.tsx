@@ -1,15 +1,24 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useQuery } from '@tanstack/react-query'
-import { ChevronDown, FileDown, FileSpreadsheet } from 'lucide-react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { ChevronDown, FileDown, FileSpreadsheet, Upload } from 'lucide-react'
 import { clsx } from 'clsx'
-import { fetchRemplissage, fetchClassement, ouvrirBulletin, type Classement } from '@/features/resultats/api'
+import {
+  fetchRemplissage,
+  fetchClassement,
+  ouvrirBulletin,
+  ouvrirSyntheseTrimestrielle,
+  telechargerSyntheseTrimestrielle,
+  type Classement,
+} from '@/features/resultats/api'
 import { telechargerFichier } from '@/shared/lib/download'
+import { estMaternelle, type TypeEcole } from '@/shared/lib/ecole'
 import { Card } from '@/shared/ui/Card'
 import { Button } from '@/shared/ui/Button'
 import { DataTable, type Colonne } from '@/shared/ui/DataTable'
 import { Badge } from '@/shared/ui/Badge'
 import { Spinner } from '@/shared/ui/Feedback'
+import { ImportModal } from '@/shared/ui/ImportModal'
 import { useAuthStore } from '@/shared/store/authStore'
 
 const MENTION_LABEL: Record<string, { fr: string; en: string; tone: 'green' | 'gold' | 'red' }> = {
@@ -19,11 +28,18 @@ const MENTION_LABEL: Record<string, { fr: string; en: string; tone: 'green' | 'g
   blame_travail: { fr: 'Blâme travail', en: 'Academic reprimand', tone: 'red' },
 }
 
-export function ResultatsTab({ classeId }: { classeId: number }) {
+export function ResultatsTab({ classeId, ecoleType }: { classeId: number; ecoleType?: TypeEcole | null }) {
   const { t, i18n } = useTranslation()
   const isFr = i18n.language === 'fr'
+  const can = useAuthStore((s) => s.can)
   const estEnseignant = useAuthStore((s) => s.user?.est_enseignant ?? false)
+  const queryClient = useQueryClient()
   const [remplissageOuvert, setRemplissageOuvert] = useState(false)
+  const [importOuvert, setImportOuvert] = useState(false)
+
+  // La maternelle évalue par appréciation : elle n'a ni note chiffrée ni
+  // moyenne, donc pas de synthèse à produire (l'API la refuse aussi).
+  const syntheseDisponible = !estMaternelle(ecoleType)
 
   const { data: remplissage, isLoading: loadingRemplissage } = useQuery({
     queryKey: ['remplissage', classeId],
@@ -143,6 +159,42 @@ export function ResultatsTab({ classeId }: { classeId: number }) {
           />
         )}
       </Card>
+
+      {syntheseDisponible && (
+        <Card>
+          <h2 className="mb-2 font-display text-base font-bold tracking-tight text-navy-800">{t('resultats.synthese')}</h2>
+          <p className="mb-4 max-w-3xl text-sm text-navy-500">{t('resultats.synthese_description')}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button variant="secondary" size="sm" onClick={() => void ouvrirSyntheseTrimestrielle(classeId)}>
+              <FileDown className="h-3.5 w-3.5" />
+              {t('resultats.synthese_pdf')}
+            </Button>
+            <Button variant="secondary" size="sm" onClick={() => void telechargerSyntheseTrimestrielle(classeId)}>
+              <FileSpreadsheet className="h-3.5 w-3.5" />
+              {t('resultats.synthese_excel')}
+            </Button>
+            {can('notes.corriger') && (
+              <Button size="sm" onClick={() => setImportOuvert(true)}>
+                <Upload className="h-3.5 w-3.5" />
+                {t('resultats.synthese_import')}
+              </Button>
+            )}
+          </div>
+        </Card>
+      )}
+
+      {importOuvert && (
+        <ImportModal
+          title={t('resultats.synthese_import_title')}
+          url={`/classes/${classeId}/synthese-trimestrielle/import`}
+          columns={['N°', 'Matricule', 'Nom complet']}
+          onClose={() => setImportOuvert(false)}
+          onImported={() => {
+            void queryClient.invalidateQueries({ queryKey: ['classement', classeId] })
+            void queryClient.invalidateQueries({ queryKey: ['remplissage', classeId] })
+          }}
+        />
+      )}
     </div>
   )
 }

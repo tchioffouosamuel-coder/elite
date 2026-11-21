@@ -20,11 +20,19 @@ class ClasseMatiereController extends Controller
 {
     public function __construct(private readonly NoteService $notes) {}
 
-    public function index(int $classeId): JsonResponse
+    public function index(Request $request, int $classeId): JsonResponse
     {
         $classe = Classe::forSchool(Tenant::schoolIds())->findOrFail($classeId);
+        $perimetre = $request->user()->perimetre();
 
-        $affectations = $classe->classeMatieres()->with(['matiere', 'enseignant'])->orderBy('groupe')->get();
+        $affectations = $classe->classeMatieres()
+            ->with(['matiere', 'enseignant'])
+            ->when(
+                $perimetre->matieresRestreintesDans($classe->id),
+                fn ($q) => $q->where('personnel_id', $perimetre->personnelId())
+            )
+            ->orderBy('groupe')
+            ->get();
 
         return ApiResponse::success(ClasseMatiereResource::collection($affectations));
     }
@@ -119,13 +127,25 @@ class ClasseMatiereController extends Controller
             fn ($q) => $q->where('is_active', true)->whereHas('anneeScolaire', fn ($aq) => $aq->whereIn('school_id', Tenant::schoolIds()))
         )->first();
 
-        return ApiResponse::success($affectations->map(fn (ClasseMatiere $cm) => [
-            'classe_matiere_id' => $cm->id,
-            'classe_id' => $cm->classe->id,
-            'classe' => $cm->classe->nom,
-            'matiere' => $cm->matiere->nom,
-            'taux_remplissage' => $sequenceActive ? $this->notes->tauxRemplissage($cm, $sequenceActive->id) : null,
-        ])->values());
+        return ApiResponse::success($affectations->map(function (ClasseMatiere $cm) use ($sequenceActive) {
+            $remplissage = $sequenceActive ? $this->notes->remplissage($cm, $sequenceActive->id) : null;
+
+            return [
+                'classe_matiere_id' => $cm->id,
+                'classe_id' => $cm->classe->id,
+                'classe' => $cm->classe->nom,
+                'matiere' => $cm->matiere->nom,
+                'taux_remplissage' => $remplissage === null ? null : ($remplissage['attendues'] === 0
+                    ? 0
+                    : (int) round($remplissage['saisies'] / $remplissage['attendues'] * 100)),
+                // Ce qu'il reste à saisir sur la séquence active : l'écran
+                // « Mes notes » du mobile le montre par matière pour que
+                // l'enseignant voie d'un coup d'œil ce qu'il doit compléter.
+                'notes_attendues' => $remplissage['attendues'] ?? null,
+                'notes_saisies' => $remplissage['saisies'] ?? null,
+                'notes_manquantes' => $remplissage['manquantes'] ?? null,
+            ];
+        })->values());
     }
 
     /**
@@ -150,13 +170,25 @@ class ClasseMatiereController extends Controller
             fn ($q) => $q->where('is_active', true)->whereHas('anneeScolaire', fn ($aq) => $aq->whereIn('school_id', Tenant::schoolIds()))
         )->first();
 
-        return ApiResponse::success($affectations->map(fn (ClasseMatiere $cm) => [
-            'classe_matiere_id' => $cm->id,
-            'classe_id' => $cm->classe->id,
-            'classe' => $cm->classe->nom,
-            'matiere' => $cm->matiere->nom,
-            'taux_remplissage' => $sequenceActive ? $this->notes->tauxRemplissage($cm, $sequenceActive->id) : null,
-        ])->values());
+        return ApiResponse::success($affectations->map(function (ClasseMatiere $cm) use ($sequenceActive) {
+            $remplissage = $sequenceActive ? $this->notes->remplissage($cm, $sequenceActive->id) : null;
+
+            return [
+                'classe_matiere_id' => $cm->id,
+                'classe_id' => $cm->classe->id,
+                'classe' => $cm->classe->nom,
+                'matiere' => $cm->matiere->nom,
+                'taux_remplissage' => $remplissage === null ? null : ($remplissage['attendues'] === 0
+                    ? 0
+                    : (int) round($remplissage['saisies'] / $remplissage['attendues'] * 100)),
+                // Ce qu'il reste à saisir sur la séquence active : l'écran
+                // « Mes notes » du mobile le montre par matière pour que
+                // l'enseignant voie d'un coup d'œil ce qu'il doit compléter.
+                'notes_attendues' => $remplissage['attendues'] ?? null,
+                'notes_saisies' => $remplissage['saisies'] ?? null,
+                'notes_manquantes' => $remplissage['manquantes'] ?? null,
+            ];
+        })->values());
     }
 
     /**
