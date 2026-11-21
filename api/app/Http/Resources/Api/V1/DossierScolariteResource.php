@@ -50,6 +50,14 @@ class DossierScolariteResource extends JsonResource
                 'trajet' => $this->bus_actif?->trajet?->nom,
                 'option_trajet' => $this->bus_actif?->option_trajet,
                 'montant' => $this->when(! $this->masquerMontants, fn () => $this->montant_bus),
+                // Coûteux (charge les versements bus) : seulement sur la fiche
+                // détaillée, jamais sur la liste de recouvrement. Et soumis au
+                // même masquage que les autres montants — une situation
+                // mensuelle est un échéancier chiffré, pas un statut.
+                'situation_mensuelle' => $this->when(
+                    $this->avecRubriques && ! $this->masquerMontants,
+                    fn () => $this->bus_actif?->situation_mensuelle,
+                ),
             ]),
             'rubriques' => $this->when($this->avecRubriques && ! $this->masquerMontants, fn () => $this->rubriques),
             'total_du' => $this->when(! $this->masquerMontants, fn () => $this->total_du),
