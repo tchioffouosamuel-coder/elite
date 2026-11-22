@@ -108,32 +108,41 @@ class BulletinGenerator
         $classe = $donnees['classe'];
         $effectif = $donnees['effectif'];
 
-        // Format photo d'identité (16 x 19 mm), le même qu'au primaire : à
-        // 40 x 40 px le visage ne se reconnaissait pas sur le papier, alors
-        // que c'est à ça que sert une photo sur un bulletin remis en main
-        // propre. La cellule qui la porte fait 10 % de la largeur utile,
-        // soit un peu plus de 19 mm : elle tient sans pousser le bloc.
+        // Format photo d'identité (22 x 27 mm) : à 16 x 19 mm le visage
+        // restait trop petit pour être reconnu sur le papier, alors que c'est
+        // à ça que sert une photo sur un bulletin remis en main propre. On
+        // s'arrête là plutôt que d'aller au 35 x 45 mm officiel — chaque
+        // millimètre pris ici pousse la grille de notes vers une seconde page.
+        // La cellule qui la porte passe à 13 % de la largeur utile, soit un
+        // peu plus de 23 mm : elle tient sans écraser les trois champs par
+        // ligne du bloc d'identité.
         $photo = $this->cheminImage($eleve->photo_path);
         $cellulephoto = $photo !== null
-            ? '<img style="width:16mm;height:19mm;border:1px solid gray;" src="'.$this->e($photo).'">'
-            : '<div style="width:16mm;height:19mm;border:1px solid gray;background:'.self::ARDOISE.';color:'.self::ACCENT
-                .';font-weight:bold;font-size:7mm;">'.$this->e($this->initiales($eleve)).'</div>';
+            ? '<img style="width:22mm;height:27mm;border:1px solid gray;" src="'.$this->e($photo).'">'
+            : '<div style="width:22mm;height:27mm;border:1px solid gray;background:'.self::ARDOISE.';color:'.self::ACCENT
+                .';font-weight:bold;font-size:9mm;">'.$this->e($this->initiales($eleve)).'</div>';
 
         // mPDF ne propage pas la couleur posée sur <tr> jusqu'au contenu des
         // cellules : le fond et la couleur du bandeau sont répétés sur chaque td.
         $bandeau = 'background:'.self::ARDOISE.';color:#fff;padding:1.5mm;';
 
         return '<table class="no-border" style="font-size:2.8mm;" width="100%">'
-            .'<tr><td class="left" style="width:40%;'.$bandeau.'">'
-            .'<span style="color:#fff;">'.$this->bi("Nom de l'élève", "Student's name").' :</span></td>'
-            .'<td class="left" style="width:60%;'.$bandeau.'text-transform:uppercase;">'
-            .'<b style="color:#fff;font-size:4.2mm;">'.$this->e($eleve->nom_complet).'</b></td></tr>'
-            .'<tr><td class="left" style="width:10%;">'.$cellulephoto.'</td>'
+            // Bandeau du nom sur une cellule fusionnée : mPDF partage les
+            // largeurs de colonnes entre toutes les lignes d'un tableau. Avec
+            // un 40 %/60 % ici et un 13 %/87 % en dessous, il arbitrait entre
+            // les deux : la colonne de la photo finissait vers 26 %, soit une
+            // vingtaine de millimètres de blanc entre la photo et le bloc
+            // d'identité. Fusionnée, cette ligne n'impose plus rien — les
+            // largeurs viennent de la ligne du bas, et le texte reprend l'espace.
+            .'<tr><td class="left" colspan="2" style="'.$bandeau.'">'
+            .'<span style="color:#fff;">'.$this->bi("Nom de l'élève", "Student's name").' : </span>'
+            .'<b style="color:#fff;font-size:4.2mm;text-transform:uppercase;">'.$this->e($eleve->nom_complet).'</b></td></tr>'
+            .'<tr><td class="left" style="width:13%;" width="13%">'.$cellulephoto.'</td>'
             // mPDF ne fiabilise la largeur d'un tableau imbriqué que si elle est
             // posée en attribut HTML : la seule CSS `width:100%` de la classe
             // laissait ce bloc rétrécir à la largeur de son contenu, avec une
             // bande vide à droite de la page.
-            .'<td class="left" style="width:90%;" width="90%">'
+            .'<td class="left" style="width:87%;" width="87%">'
             // Trois champs par ligne à largeur explicite (1/3 chacun) : sans ça,
             // chaque cellule ne prend que la largeur de son texte et laisse une
             // bande vide à droite de la ligne au lieu de se répartir sur toute
