@@ -1038,7 +1038,10 @@ function NotesCard({ eleveId }: { eleveId: number }) {
           {data && (
             <div className="flex items-center justify-between rounded-lg bg-navy-50 px-3 py-2">
               <span className="text-sm font-semibold text-navy-700">{t('parentNotes.tendance_generale_label')}</span>
-              <TendanceBadge tendance={data.tendance_generale} />
+              {/* `tendance_generale` est facultative dans la réponse ; le badge
+                  sait déjà dire « indisponible », encore faut-il lui passer le
+                  `null` qu'il attend plutôt qu'un `undefined`. */}
+              <TendanceBadge tendance={data.tendance_generale ?? null} />
             </div>
           )}
 
