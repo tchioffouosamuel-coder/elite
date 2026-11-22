@@ -108,11 +108,16 @@ class BulletinGenerator
         $classe = $donnees['classe'];
         $effectif = $donnees['effectif'];
 
+        // Format photo d'identité (16 x 19 mm), le même qu'au primaire : à
+        // 40 x 40 px le visage ne se reconnaissait pas sur le papier, alors
+        // que c'est à ça que sert une photo sur un bulletin remis en main
+        // propre. La cellule qui la porte fait 10 % de la largeur utile,
+        // soit un peu plus de 19 mm : elle tient sans pousser le bloc.
         $photo = $this->cheminImage($eleve->photo_path);
         $cellulephoto = $photo !== null
-            ? '<img style="width:40px;height:40px;border:1px solid gray;" src="'.$this->e($photo).'">'
-            : '<div style="width:40px;height:40px;border:1px solid gray;background:'.self::ARDOISE.';color:'.self::ACCENT
-                .';font-weight:bold;font-size:5mm;">'.$this->e($this->initiales($eleve)).'</div>';
+            ? '<img style="width:16mm;height:19mm;border:1px solid gray;" src="'.$this->e($photo).'">'
+            : '<div style="width:16mm;height:19mm;border:1px solid gray;background:'.self::ARDOISE.';color:'.self::ACCENT
+                .';font-weight:bold;font-size:7mm;">'.$this->e($this->initiales($eleve)).'</div>';
 
         // mPDF ne propage pas la couleur posée sur <tr> jusqu'au contenu des
         // cellules : le fond et la couleur du bandeau sont répétés sur chaque td.
