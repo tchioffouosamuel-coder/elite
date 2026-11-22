@@ -1116,7 +1116,8 @@
     "delete_title": "Supprimer {{quoi}} ?",
     "missing_permission_title": "Permission manquante",
     "missing_permission_footer": "Demandez à votre administrateur de rattacher ce privilège à votre fonction.",
-    "understood": "Compris"
+    "understood": "Compris",
+    "session_expired": "Votre session a expiré. Reconnectez-vous : ce que vous veniez d'enregistrer a pu ne pas être envoyé."
   },
   "infirmerie": {
     "title": "Infirmerie",

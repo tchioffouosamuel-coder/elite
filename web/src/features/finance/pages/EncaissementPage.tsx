@@ -233,17 +233,50 @@ export function EncaissementPage() {
         canaux,
       })
 
+      // Le dossier et la caisse portent désormais ce versement. Sans cette
+      // invalidation, l'écran d'où l'on revient resservait sa copie en cache :
+      // le paiement semblait ne pas être passé, et il fallait recharger la
+      // page à la main pour le voir apparaître.
+      await rafraichirDossier()
       succes(t('finance.receipt_recorded', { numero: numero_recu }))
+
+      // Le reçu ne retient plus la main. Il reste attendu, mais ailleurs :
+      // le bouton restait sur « Enregistrement… » pendant tout le
+      // téléchargement du PDF — et, en impression directe, jusqu'à ce que
+      // l'utilisateur ait refermé la boîte de dialogue du navigateur. Un
+      // caissier qui attend une confirmation lisait, lui, un enregistrement
+      // toujours en cours. L'aperçu est une fenêtre d'application, pas un
+      // morceau de cette page : il s'ouvre très bien par-dessus la caisse.
+      setSubmitting(false)
       const urlRecu = `/versements/${versement_id}/recu`
-      if (sortieRecu === 'print') {
-        await imprimerDocument(urlRecu)
-      } else {
-        await ouvrirDocument(urlRecu)
-      }
+      void (sortieRecu === 'print' ? imprimerDocument(urlRecu) : ouvrirDocument(urlRecu))
       retour()
     } catch (e) {
       const err = e as ApiError
-      if (err.status !== 403) setServerError(err.message)
+
+      // Déjà une fenêtre modale posée par l'intercepteur : ne rien ajouter.
+      if (err.status === 403) return
+
+      // Aucune réponse (délai dépassé, réseau coupé) : la requête est partie,
+      // le serveur l'a peut-être enregistrée. Annoncer un échec ferait
+      // ressaisir un paiement déjà encaissé — on fait vérifier la liste des
+      // reçus, qu'on vient de rafraîchir pour l'occasion.
+      if (err.status === 0) {
+        await rafraichirDossier()
+        const message = "La réponse du serveur n'est pas arrivée. Le paiement a peut-être été enregistré :"
+          + " vérifiez les reçus de l'élève ci-dessous avant de ressaisir."
+        setServerError(message)
+        erreur(message)
+
+        return
+      }
+
+      // Le message sous le bouton ne suffisait pas : en mobile, la personne
+      // qui vient d'appuyer regarde le haut de l'écran ou le reçu attendu,
+      // pas le bas du formulaire. Les deux, donc — comme partout ailleurs
+      // dans l'application.
+      setServerError(err.message)
+      erreur(err.message)
     } finally {
       setSubmitting(false)
     }

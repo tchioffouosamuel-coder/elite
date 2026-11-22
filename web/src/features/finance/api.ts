@@ -148,7 +148,16 @@ export async function encaisser(
 ): Promise<{ versement_id: number; numero_recu: string }> {
   const { data } = await http.post<
     ApiResponse<{ versement_id: number; numero_recu: string }>
-  >(`/scolarite/dossiers/${dossierId}/versements`, payload);
+  >(`/scolarite/dossiers/${dossierId}/versements`, payload, {
+    // Le délai par défaut du client est de trente minutes — taillé pour les
+    // gros exports, absurde pour un encaissement : une réponse perdue y
+    // laissait le bouton figé sur « Enregistrement… » une demi-heure durant,
+    // sans un mot, alors que le versement était déjà en base. Une minute
+    // suffit largement à ce POST, et l'écran sait quoi dire au-delà (cf.
+    // EncaissementPage : il fait vérifier les reçus plutôt que d'annoncer un
+    // échec dont il n'a aucune preuve).
+    timeout: 60_000,
+  });
   return data.data;
 }
 

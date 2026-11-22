@@ -1073,7 +1073,8 @@
     "delete_title": "Delete {{quoi}}?",
     "missing_permission_title": "Missing permission",
     "missing_permission_footer": "Ask your administrator to attach this privilege to your function.",
-    "understood": "Understood"
+    "understood": "Understood",
+    "session_expired": "Your session has expired. Sign in again: what you were saving may not have been sent."
   },
   "infirmerie": {
     "title": "Infirmary",

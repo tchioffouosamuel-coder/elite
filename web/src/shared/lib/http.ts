@@ -10,7 +10,7 @@ declare module "axios" {
 }
 import { useAuthStore } from "@/shared/store/authStore";
 import { useUiStore } from "@/shared/store/uiStore";
-import { permissionManquante } from "@/shared/lib/alertes";
+import { permissionManquante, sessionExpiree } from "@/shared/lib/alertes";
 import type { ApiError } from "@/shared/types/api";
 
 /**
@@ -82,6 +82,10 @@ http.interceptors.response.use(
     // Un jeton Sanctum expiré ne peut pas être "rafraîchi" silencieusement
     // (il n'y a pas de refresh-token séparé) : on ferme simplement la session.
     if (error.response?.status === 401) {
+      // Relevé avant la fermeture : un 401 sur l'écran de connexion est un
+      // mot de passe refusé, pas une session perdue — le formulaire dit déjà
+      // ce qu'il faut, et « votre session a expiré » y serait un contresens.
+      const avaitUneSession = Boolean(useAuthStore.getState().token);
       useAuthStore.getState().clearSession();
       // Navigation par hash, jamais par `pathname`/`href` absolu : l'app
       // utilise `createHashRouter` (cf. router.tsx), seul mode compatible
@@ -92,6 +96,8 @@ http.interceptors.response.use(
       if (!window.location.hash.startsWith("#/connexion")) {
         window.location.hash = "#/connexion";
       }
+
+      if (avaitUneSession) sessionExpiree();
     }
 
     // Un appel en `responseType: 'blob'` (aperçu PDF, export…) reçoit son

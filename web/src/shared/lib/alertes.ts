@@ -82,6 +82,26 @@ export function permissionManquante(message: string): void {
   });
 }
 
+/** Dernier message de session expirée, pour n'en afficher qu'un par vague de 401. */
+let sessionSignaleeJusqua = 0;
+
+/**
+ * Jeton Sanctum expiré. L'intercepteur HTTP ferme la session et renvoie à
+ * l'écran de connexion ; sans ce mot, l'utilisateur voit son écran disparaître
+ * au milieu d'une saisie sans jamais savoir pourquoi — au comptoir, ça se
+ * raconte comme « le logiciel n'a rien dit ».
+ *
+ * Une page qui charge quatre requêtes en parallèle récolte quatre 401 d'un
+ * coup : le message est dédoublonné sur quelques secondes, faute de quoi
+ * l'écran de connexion s'ouvrirait sous une pile de toasts identiques.
+ */
+export function sessionExpiree(): void {
+  if (Date.now() < sessionSignaleeJusqua) return;
+  sessionSignaleeJusqua = Date.now() + 5000;
+
+  erreur(i18n.t("alerts.session_expired"));
+}
+
 export function info(message: string): void {
   void toast.fire({ icon: "info", title: message });
 }
