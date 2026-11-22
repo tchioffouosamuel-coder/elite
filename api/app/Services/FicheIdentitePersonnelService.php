@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Personnel;
 use App\Models\School;
+use App\Support\TitreSignataire;
 use App\Support\Word\EnTeteWord;
 use Illuminate\Support\Carbon;
 use PhpOffice\PhpWord\Element\Section;
@@ -157,9 +158,9 @@ class FicheIdentitePersonnelService extends BaseService
         $ligne->addText(' : '.now()->format('d/m/Y'), ['size' => 11]);
 
         $titre = $section->addTextRun(['alignment' => 'right', 'spaceAfter' => 0]);
-        $titre->addText("Le Chef d'Établissement", ['size' => 11, 'bold' => true]);
+        $titre->addText(TitreSignataire::fr($school), ['size' => 11, 'bold' => true]);
         $titre->addTextBreak();
-        $titre->addText('The Principal', ['size' => 10, 'italic' => true]);
+        $titre->addText(TitreSignataire::en($school), ['size' => 10, 'italic' => true]);
 
         $visa = (new VisaComposeService)->chemin($school);
         if ($visa !== null) {

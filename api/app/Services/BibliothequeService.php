@@ -142,8 +142,9 @@ class BibliothequeService extends BaseService
     }
 
     /**
-     * Modifie le ciblage d'un document existant (école(s), classe(s),
-     * destinataires) sans repasser par un nouveau dépôt de fichier.
+     * Modifie un document existant : titre, description et ciblage (école(s),
+     * classe(s), destinataires). Le fichier, lui, se remplace par
+     * {@see remplacerFichier()}.
      *
      * @param  array{titre?: string, description?: ?string, school_ids?: array<int>, classe_ids?: array<int>, cibles?: ?array<string>}  $donnees
      */
@@ -176,9 +177,39 @@ class BibliothequeService extends BaseService
         });
     }
 
+    /**
+     * Remplace le fichier d'un document sans toucher à son titre ni à son
+     * ciblage : l'ancien fichier et son aperçu PDF sont supprimés, sinon le
+     * disque garderait une copie que plus aucune ligne ne référence.
+     */
+    public function remplacerFichier(BibliothequeDocument $document, UploadedFile $fichier): BibliothequeDocument
+    {
+        return $this->transaction(function () use ($document, $fichier) {
+            $ancienChemin = $document->fichier_path;
+
+            $document->update([
+                'fichier_path' => $fichier->store('bibliotheque', 'public'),
+                'fichier_nom_original' => $fichier->getClientOriginalName(),
+                'taille' => $fichier->getSize(),
+                'type_mime' => $fichier->getClientMimeType(),
+            ]);
+
+            $this->oublier($document->id, $ancienChemin);
+
+            return $document->fresh(['ecoles', 'classes', 'uploadePar']);
+        });
+    }
+
     public function supprimer(BibliothequeDocument $document): void
     {
-        Storage::disk('public')->delete($document->fichier_path);
+        $this->oublier($document->id, $document->fichier_path);
         $document->delete();
+    }
+
+    /** Efface du disque un fichier et l'aperçu PDF mis en cache pour lui (cf. `apercuPdf()`). */
+    private function oublier(int $documentId, string $fichierPath): void
+    {
+        Storage::disk('public')->delete($fichierPath);
+        Storage::disk('local')->delete('bibliotheque-apercus/'.$documentId.'-'.substr(sha1($fichierPath), 0, 12).'.pdf');
     }
 }

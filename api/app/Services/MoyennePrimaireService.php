@@ -7,6 +7,7 @@ use App\Models\Classe;
 use App\Models\ClasseCompetence;
 use App\Models\Eleve;
 use App\Models\Note;
+use App\Models\School;
 use App\Models\Sequence;
 use App\Models\Setting;
 use App\Models\Trimestre;
@@ -92,19 +93,47 @@ class MoyennePrimaireService extends BaseService
             $totauxSequences[$sequence->id] = round($total, 2);
         }
 
+        // Seuls les totaux des séquences réellement notées entrent dans la
+        // moyenne : une séquence vide ne traîne pas un 0 dans le numérateur.
+        $sequencesNotees = $notes->pluck('sequence_id')->unique();
+        $totauxNotes = array_values(array_intersect_key($totauxSequences, $sequencesNotees->flip()->all()));
+
         // Diviser par le nombre de séquences où l'élève a réellement été
         // évalué sur cette compétence, pas par le nombre fixe de séquences
         // du trimestre : sinon un élève qui n'a de notes que sur une
         // séquence (ex. arrivé en cours d'année) voit son total divisé par 2
         // ou 3 alors qu'une seule séquence compte (cf. retour client).
-        $nbSequencesEvaluees = max($notes->pluck('sequence_id')->unique()->count(), 1);
+        //
+        // Sauf si l'établissement a réglé `empty_cancel` sur « zéro » : la
+        // séquence vide compte alors pour 0 dès lors que l'élève a été
+        // évalué sur cette séquence par ailleurs — même règle qu'au
+        // secondaire, portée par {@see MoyenneService}.
+        $note = MoyenneService::ignoreSequencesVides($eleve->school_id)
+            ? round(array_sum($totauxNotes) / max($sequencesNotees->count(), 1), 2)
+            : MoyenneService::moyenneSurSequencesEvaluees($totauxNotes, $this->sequencesEvaluees($eleve, $sequences));
 
         return [
-            'note' => round(array_sum($totauxSequences) / $nbSequencesEvaluees, 2),
+            'note' => $note,
             'bareme' => $classeCompetence->bareme(),
             'totaux_sequences' => $totauxSequences,
             'volets' => $volets,
         ];
+    }
+
+    /**
+     * Nombre de séquences du trimestre où l'élève a été évalué, toutes
+     * compétences confondues — le diviseur du mode « zéro »
+     * ({@see MoyenneService::moyenneSurSequencesEvaluees()}).
+     *
+     * @param  Collection<int, Sequence>  $sequences
+     */
+    private function sequencesEvaluees(Eleve $eleve, Collection $sequences): int
+    {
+        return Note::where('eleve_id', $eleve->id)
+            ->whereIn('sequence_id', $sequences->pluck('id'))
+            ->whereNotNull('valeur')
+            ->distinct('sequence_id')
+            ->count('sequence_id');
     }
 
     /**
@@ -171,6 +200,25 @@ class MoyennePrimaireService extends BaseService
     }
 
     /**
+     * Classement de la classe sur une seule séquence, à partir de
+     * {@see moyenneSequenceEleve()} — équivalent du `classementSequence` du
+     * secondaire : sert au rang de séquence intermédiaire montré au parent
+     * (`ParentEspaceController::notes()`), là où le rang du trimestre reste
+     * celui du bulletin officiel.
+     *
+     * @return Collection<int, array{eleve_id: int, moyenne: ?float, rang: ?int}>
+     */
+    public function classementSequence(Classe $classe, Sequence $sequence): Collection
+    {
+        $rows = $classe->eleves()->where('statut', 'actif')->inscritAnneeActive()->get()->map(fn (Eleve $eleve) => [
+            'eleve_id' => $eleve->id,
+            'moyenne' => $this->moyenneSequenceEleve($eleve, $sequence),
+        ]);
+
+        return $this->moyenneService->classer($rows);
+    }
+
+    /**
      * Classement de la classe pour une compétence donnée, équivalent du
      * `classementMatiere` du secondaire (sert au rang affiché par compétence).
      *
@@ -186,6 +234,152 @@ class MoyennePrimaireService extends BaseService
         ]);
 
         return $this->moyenneService->classer($rows);
+    }
+
+    /**
+     * Notes de compétence de TOUTE l'école sur le trimestre, calculées en
+     * lot — l'équivalent primaire de
+     * {@see MoyenneService::moyennesMatieresEcole()}, avec ses trois requêtes
+     * pour l'établissement entier.
+     *
+     * Mêmes règles que le bulletin : total de séquence = somme des volets
+     * saisis, note de compétence = moyenne des totaux des séquences notées
+     * (ou de toutes les séquences évaluées si le réglage `empty_cancel` vaut
+     * « zéro »). La moyenne portée par chaque ligne est RAMENÉE SUR 20 par le
+     * barème de l'attribution : c'est la seule façon de comparer deux classes
+     * qui notent la même compétence sur 50 et sur 40, et elle ne change pas
+     * l'ordre à l'intérieur d'une classe, où le barème est commun.
+     *
+     * @return array{0: Collection<int, Eleve>, 1: Collection<int, array{eleve_id:int, classe_id:int, classe_competence_id:int, competence_id:int, bareme:int, note:float, moyenne:float}>}
+     *                                                                                                                                                                                      les élèves classables de l'école, et une ligne par compétence notée
+     */
+    private function notesCompetencesEcole(School $school, Trimestre $trimestre): array
+    {
+        $sequenceIds = $trimestre->sequencesRetenues()->pluck('id');
+        $classeIds = Classe::where('school_id', $school->id)->pluck('id');
+
+        $affectations = ClasseCompetence::whereIn('classe_id', $classeIds)->where('statut', 'actif')
+            ->get()
+            ->groupBy('classe_id');
+
+        $notes = Note::whereIn('classe_competence_id', $affectations->collapse()->pluck('id'))
+            ->whereIn('sequence_id', $sequenceIds)
+            ->whereNotNull('valeur')
+            ->get(['eleve_id', 'classe_competence_id', 'sequence_id', 'composante', 'valeur'])
+            ->groupBy('eleve_id');
+
+        $ignoreVides = MoyenneService::ignoreSequencesVides($school->id);
+
+        $eleves = Eleve::whereIn('classe_id', $classeIds)->where('statut', 'actif')->inscritAnneeActive()
+            ->get(['id', 'classe_id']);
+
+        $lignes = collect();
+
+        foreach ($eleves as $eleve) {
+            $notesEleve = $notes->get($eleve->id) ?? collect();
+            $sequencesEvaluees = $notesEleve->pluck('sequence_id')->unique()->count();
+            $parCompetence = $notesEleve->groupBy('classe_competence_id');
+
+            foreach ($affectations->get($eleve->classe_id) ?? collect() as $classeCompetence) {
+                $notesCompetence = $parCompetence->get($classeCompetence->id) ?? collect();
+
+                // Compétence sans la moindre note : exclue du numérateur ET
+                // du barème, comme dans noteCompetenceEleve().
+                if ($notesCompetence->isEmpty()) {
+                    continue;
+                }
+
+                $totaux = $this->totauxSequences($notesCompetence, $classeCompetence->voletsNotes());
+
+                $note = (float) ($ignoreVides
+                    ? round(array_sum($totaux) / max(count($totaux), 1), 2)
+                    : MoyenneService::moyenneSurSequencesEvaluees($totaux, $sequencesEvaluees));
+
+                $bareme = $classeCompetence->bareme();
+
+                $lignes->push([
+                    'eleve_id' => (int) $eleve->id,
+                    'classe_id' => (int) $eleve->classe_id,
+                    'classe_competence_id' => (int) $classeCompetence->id,
+                    'competence_id' => (int) $classeCompetence->competence_id,
+                    'bareme' => $bareme,
+                    'note' => $note,
+                    'moyenne' => $bareme > 0 ? round($note * 20 / $bareme, 2) : 0.0,
+                ]);
+            }
+        }
+
+        return [$eleves, $lignes];
+    }
+
+    /**
+     * Classement de TOUTE l'école sur le trimestre, tous niveaux confondus —
+     * le « rang dans l'école » de la synthèse trimestrielle, équivalent du
+     * {@see MoyenneService::classementEcole()} du secondaire.
+     *
+     * @return Collection<int, array{eleve_id: int, moyenne: ?float, rang: ?int}>
+     */
+    public function classementEcole(School $school, Trimestre $trimestre): Collection
+    {
+        [$eleves, $lignes] = $this->notesCompetencesEcole($school, $trimestre);
+        $parEleve = $lignes->groupBy('eleve_id');
+
+        $rows = $eleves->map(function (Eleve $eleve) use ($parEleve) {
+            $competences = $parEleve->get($eleve->id) ?? collect();
+            $totalBareme = (int) $competences->sum('bareme');
+
+            return [
+                'eleve_id' => (int) $eleve->id,
+                'moyenne' => $totalBareme > 0
+                    ? round($competences->sum('note') * 20 / $totalBareme, 2)
+                    : null,
+            ];
+        });
+
+        return $this->moyenneService->classer($rows);
+    }
+
+    /**
+     * Rang de chaque élève COMPÉTENCE PAR COMPÉTENCE : dans sa classe, et
+     * dans l'école — parmi tous les élèves de l'établissement évalués sur la
+     * même compétence du référentiel, quelle que soit leur classe.
+     * L'équivalent primaire de {@see MoyenneService::rangsParUnite()}.
+     *
+     * @return array<int, array<int, array{classe: ?int, ecole: ?int}>> indexé par classe_competence_id, puis par eleve_id
+     */
+    public function rangsParUnite(Classe $classe, Trimestre $trimestre): array
+    {
+        if (! $classe->school) {
+            return [];
+        }
+
+        [, $lignes] = $this->notesCompetencesEcole($classe->school, $trimestre);
+
+        return $this->moyenneService->rangsParUniteDepuisLignes(
+            $lignes,
+            (int) $classe->id,
+            'competence_id',
+            'classe_competence_id',
+        );
+    }
+
+    /**
+     * Total de chaque séquence NOTÉE d'une compétence : la somme de ses
+     * volets saisis (un volet manquant compte 0 dans sa séquence, une
+     * séquence entièrement vide n'apparaît pas).
+     *
+     * @param  Collection<int, Note>  $notes  notes d'un élève pour une seule compétence
+     * @param  list<string>  $volets
+     * @return list<float>
+     */
+    private function totauxSequences(Collection $notes, array $volets): array
+    {
+        return $notes->groupBy('sequence_id')
+            ->map(fn (Collection $sequence) => round(
+                $sequence->whereIn('composante', $volets)->sum(fn (Note $note) => (float) $note->valeur),
+                2,
+            ))
+            ->values()->all();
     }
 
     /**

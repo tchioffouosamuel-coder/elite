@@ -2,8 +2,10 @@
 
 namespace App\Support\Pdf;
 
+use App\Models\Remise;
 use App\Models\School;
 use App\Support\Pdf\Concerns\RenduDocument;
+use App\Support\TitreSignataire;
 use Illuminate\Support\Collection;
 use Mpdf\Output\Destination;
 
@@ -17,7 +19,7 @@ class RemisesGenerator
     use RenduDocument;
 
     /**
-     * @param  Collection<int, \App\Models\Remise>  $remises
+     * @param  Collection<int, Remise>  $remises
      */
     public function build(?School $school, Collection $remises): string
     {
@@ -30,12 +32,12 @@ class RemisesGenerator
 
         $mpdf->WriteHTML(
             '<!DOCTYPE html><html><head><meta charset="UTF-8">'
-                . '<style>' . $this->stylesBase() . $this->stylesPropres() . '</style></head><body>'
-                . ($school ? $this->enTeteEcole($school) . '<hr>' : '')
-                . $this->titre($remises)
-                . $this->tableau($remises)
-                . ($school ? $this->signature($school) : '')
-                . '</body></html>'
+                .'<style>'.$this->stylesBase().$this->stylesPropres().'</style></head><body>'
+                .($school ? $this->enTeteEcole($school).'<hr>' : '')
+                .$this->titre($remises)
+                .$this->tableau($remises)
+                .($school ? $this->signature($school) : '')
+                .'</body></html>'
         );
 
         return $mpdf->Output('', Destination::STRING_RETURN);
@@ -43,12 +45,12 @@ class RemisesGenerator
 
     private function stylesPropres(): string
     {
-        return '.bandeau{background:' . self::ARDOISE . ';color:#fff;padding:2mm;text-align:center;'
-            . 'font-size:3mm;font-weight:bold;margin:3mm 0}'
-            . '.liste th{font-size:2.5mm}'
-            . '.liste td{font-size:2.5mm;padding:1.2mm 1mm}'
-            . '.liste tbody tr:nth-child(even) td{background:#f7f7f5}'
-            . '.nom{font-weight:bold;text-transform:uppercase}';
+        return '.bandeau{background:'.self::ARDOISE.';color:#fff;padding:2mm;text-align:center;'
+            .'font-size:3mm;font-weight:bold;margin:3mm 0}'
+            .'.liste th{font-size:2.5mm}'
+            .'.liste td{font-size:2.5mm;padding:1.2mm 1mm}'
+            .'.liste tbody tr:nth-child(even) td{background:#f7f7f5}'
+            .'.nom{font-weight:bold;text-transform:uppercase}';
     }
 
     private function titre(Collection $remises): string
@@ -56,14 +58,14 @@ class RemisesGenerator
         $total = (int) $remises->sum('montant');
 
         return '<div style="text-align:center;line-height:1.4;">'
-            . '<span class="titre">Liste des remises accordées</span><br>'
-            . '<span class="titre-en">Discounts granted</span>'
-            . '</div>'
-            . '<div class="bandeau">'
-            . 'Effectif <span style="color:' . self::ACCENT . ';">/ Headcount</span> : ' . $remises->pluck('eleve_id')->unique()->count()
-            . ' &nbsp;|&nbsp; Nombre de remises <span style="color:' . self::ACCENT . ';">/ Discounts</span> : ' . $remises->count()
-            . ' &nbsp;|&nbsp; Total remisé <span style="color:' . self::ACCENT . ';">/ Total discounted</span> : ' . number_format($total, 0, ',', ' ') . ' F'
-            . '</div>';
+            .'<span class="titre">Liste des remises accordées</span><br>'
+            .'<span class="titre-en">Discounts granted</span>'
+            .'</div>'
+            .'<div class="bandeau">'
+            .'Effectif <span style="color:'.self::ACCENT.';">/ Headcount</span> : '.$remises->pluck('eleve_id')->unique()->count()
+            .' &nbsp;|&nbsp; Nombre de remises <span style="color:'.self::ACCENT.';">/ Discounts</span> : '.$remises->count()
+            .' &nbsp;|&nbsp; Total remisé <span style="color:'.self::ACCENT.';">/ Total discounted</span> : '.number_format($total, 0, ',', ' ').' F'
+            .'</div>';
     }
 
     private function tableau(Collection $remises): string
@@ -75,15 +77,15 @@ class RemisesGenerator
             $eleve = $remise->eleve;
 
             $corps .= '<tr>'
-                . '<td>' . $rang . '</td>'
-                . '<td class="left nom">' . $this->e($eleve?->nom_complet ?? '—') . '</td>'
-                . '<td>' . $this->e($eleve?->matricule ?: '—') . '</td>'
-                . '<td class="left">' . $this->e($eleve?->classe?->nom ?: '—') . '</td>'
-                . '<td>' . number_format((int) $remise->montant, 0, ',', ' ') . '</td>'
-                . '<td class="left">' . $this->e($remise->motif ?: '—') . '</td>'
-                . '<td class="left">' . $this->e($remise->accordePar?->name ?: '—') . '</td>'
-                . '<td>' . $this->e($this->formaterDate($remise->created_at)) . '</td>'
-                . '</tr>';
+                .'<td>'.$rang.'</td>'
+                .'<td class="left nom">'.$this->e($eleve?->nom_complet ?? '—').'</td>'
+                .'<td>'.$this->e($eleve?->matricule ?: '—').'</td>'
+                .'<td class="left">'.$this->e($eleve?->classe?->nom ?: '—').'</td>'
+                .'<td>'.number_format((int) $remise->montant, 0, ',', ' ').'</td>'
+                .'<td class="left">'.$this->e($remise->motif ?: '—').'</td>'
+                .'<td class="left">'.$this->e($remise->accordePar?->name ?: '—').'</td>'
+                .'<td>'.$this->e($this->formaterDate($remise->created_at)).'</td>'
+                .'</tr>';
             $rang++;
         }
 
@@ -92,15 +94,15 @@ class RemisesGenerator
         }
 
         return '<table class="liste"><thead><tr>'
-            . '<th style="width:4%;">N°</th>'
-            . '<th style="width:18%;">Élève<br><span style="color:' . self::ARDOISE . ';">Student</span></th>'
-            . '<th style="width:10%;">Matricule<br><span style="color:' . self::ARDOISE . ';">ID</span></th>'
-            . '<th style="width:12%;">Classe<br><span style="color:' . self::ARDOISE . ';">Class</span></th>'
-            . '<th style="width:10%;">Remise (F)<br><span style="color:' . self::ARDOISE . ';">Discount</span></th>'
-            . '<th style="width:26%;">Motif<br><span style="color:' . self::ARDOISE . ';">Reason</span></th>'
-            . '<th style="width:14%;">Accordée par<br><span style="color:' . self::ARDOISE . ';">Granted by</span></th>'
-            . '<th style="width:10%;">Date<br><span style="color:' . self::ARDOISE . ';">Date</span></th>'
-            . '</tr></thead><tbody>' . $corps . '</tbody></table>';
+            .'<th style="width:4%;">N°</th>'
+            .'<th style="width:18%;">Élève<br><span style="color:'.self::ARDOISE.';">Student</span></th>'
+            .'<th style="width:10%;">Matricule<br><span style="color:'.self::ARDOISE.';">ID</span></th>'
+            .'<th style="width:12%;">Classe<br><span style="color:'.self::ARDOISE.';">Class</span></th>'
+            .'<th style="width:10%;">Remise (F)<br><span style="color:'.self::ARDOISE.';">Discount</span></th>'
+            .'<th style="width:26%;">Motif<br><span style="color:'.self::ARDOISE.';">Reason</span></th>'
+            .'<th style="width:14%;">Accordée par<br><span style="color:'.self::ARDOISE.';">Granted by</span></th>'
+            .'<th style="width:10%;">Date<br><span style="color:'.self::ARDOISE.';">Date</span></th>'
+            .'</tr></thead><tbody>'.$corps.'</tbody></table>';
     }
 
     private function formaterDate($date): string
@@ -111,16 +113,16 @@ class RemisesGenerator
     private function signature(School $school): string
     {
         $ville = trim(explode(',', (string) $school->address)[0] ?? '');
-        $lieu = $ville !== '' ? 'Fait à ' . $ville . ', le ' : 'Fait le ';
+        $lieu = $ville !== '' ? 'Fait à '.$ville.', le ' : 'Fait le ';
 
         return '<table class="no-border" style="margin-top:6mm;"><tr>'
-            . '<td class="no-border left" style="width:50%;vertical-align:top;font-size:2.8mm;">'
-            . $this->e($lieu) . date('d/m/Y')
-            . '</td>'
-            . '<td class="no-border" style="width:50%;text-align:center;font-size:2.8mm;">'
-            . '<b>Le Chef d\'Établissement</b><br><span style="color:' . self::ACCENT . ';">The Principal</span>'
-            . '<br><br><br><br>'
-            . '<span style="border-top:0.4px solid #000;padding-top:1mm;">Signature et cachet</span>'
-            . '</td></tr></table>';
+            .'<td class="no-border left" style="width:50%;vertical-align:top;font-size:2.8mm;">'
+            .$this->e($lieu).date('d/m/Y')
+            .'</td>'
+            .'<td class="no-border" style="width:50%;text-align:center;font-size:2.8mm;">'
+            .'<b>'.$this->e(TitreSignataire::fr($school)).'</b><br><span style="color:'.self::ACCENT.';">'.$this->e(TitreSignataire::en($school)).'</span>'
+            .'<br><br><br><br>'
+            .'<span style="border-top:0.4px solid #000;padding-top:1mm;">Signature et cachet</span>'
+            .'</td></tr></table>';
     }
 }

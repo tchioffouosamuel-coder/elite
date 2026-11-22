@@ -6,6 +6,7 @@ use App\Models\School;
 use App\Services\VisaComposeService;
 use App\Support\LangueDocument;
 use App\Support\Pdf\EnTeteHtml;
+use App\Support\TitreSignataire;
 
 /**
  * Primitives communes aux documents mPDF de l'établissement : palette, échappement,
@@ -221,7 +222,7 @@ trait RenduDocument
             .'Fait à '.$this->e($ville !== '' ? $ville : '…………').', le '.date('d/m/Y')
             .'</td>'
             .'<td class="no-border" style="width:50%;text-align:center;font-size:2.8mm;">'
-            .'<b>Le Chef d\'Établissement</b><br><i>The Principal</i>'.$celluleVisa
+            .'<b>'.$this->e(TitreSignataire::fr($school)).'</b><br><i>'.$this->e(TitreSignataire::en($school)).'</i>'.$celluleVisa
             .'<span style="border-top:0.4px solid #000;">Signature et cachet</span>'
             .'</td></tr></table>';
     }

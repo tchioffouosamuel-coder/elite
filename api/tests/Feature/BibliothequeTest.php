@@ -212,4 +212,78 @@ class BibliothequeTest extends TestCase
         $this->assertSame(0, BibliothequeDocument::count());
         Storage::disk('public')->assertMissing($document->fichier_path);
     }
+
+    public function test_renommer_un_document_ne_touche_pas_a_son_fichier(): void
+    {
+        $admin = $this->admin($this->ecoleA);
+        $this->actingAs($admin, 'sanctum')->withHeader('X-School-Id', $this->ecoleA->id)->postJson('/api/v1/bibliotheque', [
+            'titre' => 'Reglement 2025',
+            'fichier' => UploadedFile::fake()->create('reglement.pdf', 100, 'application/pdf'),
+            'school_ids' => [$this->ecoleA->id],
+        ]);
+        $document = BibliothequeDocument::sole();
+
+        $reponse = $this->actingAs($admin, 'sanctum')
+            ->withHeader('X-School-Id', $this->ecoleA->id)
+            ->putJson("/api/v1/bibliotheque/{$document->id}", [
+                'titre' => 'Règlement intérieur 2026',
+                'description' => 'Version corrigée',
+                'school_ids' => [$this->ecoleA->id],
+            ]);
+
+        $reponse->assertOk()->assertJsonPath('data.titre', 'Règlement intérieur 2026');
+        $document->refresh();
+        $this->assertSame('Version corrigée', $document->description);
+        $this->assertSame('reglement.pdf', $document->fichier_nom_original);
+        Storage::disk('public')->assertExists($document->fichier_path);
+    }
+
+    public function test_remplacer_le_fichier_garde_le_titre_et_efface_lancien_fichier(): void
+    {
+        $admin = $this->admin($this->ecoleA);
+        $this->actingAs($admin, 'sanctum')->withHeader('X-School-Id', $this->ecoleA->id)->postJson('/api/v1/bibliotheque', [
+            'titre' => 'Programme officiel',
+            'fichier' => UploadedFile::fake()->create('v1.pdf', 100, 'application/pdf'),
+            'school_ids' => [$this->ecoleA->id],
+        ]);
+        $document = BibliothequeDocument::sole();
+        $ancienChemin = $document->fichier_path;
+
+        $reponse = $this->actingAs($admin, 'sanctum')
+            ->withHeader('X-School-Id', $this->ecoleA->id)
+            ->postJson("/api/v1/bibliotheque/{$document->id}/fichier", [
+                'fichier' => UploadedFile::fake()->create('v2.pdf', 250, 'application/pdf'),
+            ]);
+
+        $reponse->assertOk()
+            ->assertJsonPath('data.titre', 'Programme officiel')
+            ->assertJsonPath('data.fichier_nom_original', 'v2.pdf');
+
+        $document->refresh();
+        $this->assertNotSame($ancienChemin, $document->fichier_path);
+        $this->assertSame(1, $document->ecoles()->count());
+        Storage::disk('public')->assertExists($document->fichier_path);
+        Storage::disk('public')->assertMissing($ancienChemin);
+    }
+
+    public function test_un_document_hors_perimetre_ne_peut_pas_voir_son_fichier_remplace(): void
+    {
+        $document = BibliothequeDocument::create([
+            'titre' => 'Document de C',
+            'fichier_path' => 'bibliotheque/c.pdf',
+            'fichier_nom_original' => 'c.pdf',
+            'taille' => 10,
+            'type_mime' => 'application/pdf',
+        ]);
+        $document->ecoles()->sync([$this->ecoleC->id]);
+
+        $reponse = $this->actingAs($this->admin($this->ecoleA), 'sanctum')
+            ->withHeader('X-School-Id', $this->ecoleA->id)
+            ->postJson("/api/v1/bibliotheque/{$document->id}/fichier", [
+                'fichier' => UploadedFile::fake()->create('intrus.pdf', 10, 'application/pdf'),
+            ]);
+
+        $reponse->assertNotFound();
+        $this->assertSame('bibliotheque/c.pdf', $document->refresh()->fichier_path);
+    }
 }

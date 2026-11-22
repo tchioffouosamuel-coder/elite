@@ -75,7 +75,15 @@ class AttestationScolariteMiseEnPageTest extends TestCase
             $this->assertTrue($document->open($chemin));
             $xml = $document->getFromName('word/document.xml');
             $this->assertIsString($xml);
-            $this->assertGreaterThanOrEqual(6, substr_count($xml, '<w:jc w:val="center"/>'));
+            $this->assertGreaterThanOrEqual(14, substr_count($xml, '<w:jc w:val="center"/>'));
+
+            // Aucune ligne du corps ne doit retomber à gauche : seul le bloc de
+            // signature est aligné à droite, le reste est centré.
+            $this->assertSame(0, substr_count($xml, '<w:jc w:val="left"/>'));
+
+            // Tailles en demi-points : corps à 13 pt, titre à 20 pt.
+            $this->assertStringContainsString('<w:sz w:val="26"/>', $xml);
+            $this->assertStringContainsString('<w:sz w:val="40"/>', $xml);
 
             $aTransparence = false;
             for ($i = 0; $i < $document->numFiles; $i++) {

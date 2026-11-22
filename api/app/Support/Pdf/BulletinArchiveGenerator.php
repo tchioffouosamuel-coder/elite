@@ -3,6 +3,7 @@
 namespace App\Support\Pdf;
 
 use App\Models\School;
+use App\Support\LibelleTrimestre;
 use App\Support\Pdf\Concerns\RenduDocument;
 use Mpdf\Output\Destination;
 
@@ -61,7 +62,7 @@ class BulletinArchiveGenerator
             .'</tr></table>';
 
         foreach ($donnees['trimestres'] as $trimestre) {
-            $html .= '<h3 class="titre" style="font-size:3.2mm;margin-top:5mm;">'.$this->e($trimestre['libelle']).'</h3>';
+            $html .= '<h3 class="titre" style="font-size:3.2mm;margin-top:5mm;">'.$this->e(LibelleTrimestre::fr($trimestre)).'</h3>';
             $html .= '<table><thead><tr><th class="left">Matière / Subject</th><th>Coef.</th><th>Moyenne / Average</th><th>Rang / Rank</th></tr></thead><tbody>';
 
             foreach ($trimestre['matieres'] ?? [] as $ligne) {

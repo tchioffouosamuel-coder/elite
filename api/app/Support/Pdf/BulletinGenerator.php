@@ -7,6 +7,7 @@ use App\Models\School;
 use App\Models\Trimestre;
 use App\Services\VisaComposeService;
 use App\Support\LangueDocument;
+use App\Support\LibelleTrimestre;
 use App\Support\Pdf\Concerns\RenduDocument;
 use App\Support\SignatureBulletin;
 use Endroid\QrCode\Builder\Builder;
@@ -34,7 +35,7 @@ class BulletinGenerator
             'margin_top' => 8,
             'margin_bottom' => 8,
         ], $donnees['school']);
-        $mpdf->SetTitle('Bulletins '.$donnees['classe']->nom.' — '.$donnees['trimestre']->libelle);
+        $mpdf->SetTitle('Bulletins '.$donnees['classe']->nom.' — '.LibelleTrimestre::fr($donnees['trimestre']));
 
         // Filigrane plus marqué que sur les autres documents : une page aussi
         // dense en tableaux porte mieux un repère visuel large qu'un document
@@ -93,8 +94,8 @@ class BulletinGenerator
         return $this->enTeteEcole($school)
             .'<table class="no-border"><tr><td style="line-height:1.4;text-align:center;">'
             .$this->biTitre(
-                'Bulletin de notes du '.$donnees['trimestre']->libelle,
-                $donnees['trimestre']->libelle.' report card',
+                'Bulletin de notes du '.LibelleTrimestre::fr($donnees['trimestre']),
+                LibelleTrimestre::en($donnees['trimestre']).' report card',
             ).'<br>'
             .'<span style="font-size:2.8mm;">'.$this->bi('Année scolaire', 'Academic year').' : <b>'
             .$this->e($donnees['annee']?->libelle ?? '—').'</b></span>'
@@ -300,7 +301,7 @@ class BulletinGenerator
 
         $entete = '<tr><th rowspan="2">'.$this->e($this->valeur('Éval.', 'Eval.')).'</th>';
         foreach ($trimestres as $trimestre) {
-            $entete .= '<th colspan="2">'.$this->e($trimestre['libelle']).'</th>';
+            $entete .= '<th colspan="2">'.$this->e($this->valeur(LibelleTrimestre::fr($trimestre), LibelleTrimestre::en($trimestre))).'</th>';
         }
         // Le parent signe avant que le titulaire ne vise, comme sur le bulletin
         // papier : la case précède donc « Prof. principal » plutôt que de la suivre.

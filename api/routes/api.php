@@ -459,6 +459,7 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             Route::post('bibliotheque', [BibliothequeController::class, 'store'])->name('bibliotheque.store')->middleware('permission:bibliotheque.create');
             Route::post('bibliotheque/import', [BibliothequeController::class, 'importer'])->name('bibliotheque.import')->middleware('permission:bibliotheque.create');
             Route::put('bibliotheque/{id}', [BibliothequeController::class, 'update'])->name('bibliotheque.update')->middleware('permission:bibliotheque.update');
+            Route::post('bibliotheque/{id}/fichier', [BibliothequeController::class, 'remplacerFichier'])->name('bibliotheque.fichier')->middleware('permission:bibliotheque.update');
             Route::delete('bibliotheque/{id}', [BibliothequeController::class, 'destroy'])->name('bibliotheque.destroy')->middleware('permission:bibliotheque.delete');
             Route::post('classes/{classeId}/emploi-du-temps/publier-pdf', [EmploiDuTempsController::class, 'publierPdf'])
                 ->name('edt.publier-pdf')->middleware(['permission:bibliotheque.create', 'permission:emploi_du_temps.view']);
@@ -1135,7 +1136,9 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
                 Route::get('classes/{classeId}/frequentation', [AbsenceController::class, 'frequentation'])->name('absences.frequentation');
                 Route::get('classes/{classeId}/bilan-disciplinaire/pdf', [AbsenceController::class, 'bilanPdf'])->name('absences.bilan.pdf');
                 Route::get('classes/{classeId}/fiche-appel/pdf', [AbsenceController::class, 'ficheHebdomadairePdf'])->name('absences.fiche-appel.pdf');
+                Route::get('absences/modele', [AbsenceController::class, 'modeleClasses'])->name('absences.modele-classes');
                 Route::get('sanctions', [SanctionController::class, 'index'])->name('sanctions.index');
+                Route::get('sanctions/modele', [SanctionController::class, 'modele'])->name('sanctions.modele');
                 Route::get('eleves/{eleveId}/sanctions', [SanctionController::class, 'dossier'])->name('sanctions.dossier');
                 Route::get('sanctions/pv-conseil/pdf', [SanctionController::class, 'pvConseilPdf'])->name('sanctions.pv-conseil-pdf');
             });
@@ -1368,7 +1371,9 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
 
             Route::post('classes/{classeId}/absences', [AbsenceController::class, 'bulkStore'])->name('absences.bulk-store')->middleware('permission:absences.saisir');
             Route::post('classes/{classeId}/absences/import', [AbsenceController::class, 'import'])->name('absences.import')->middleware('permission:absences.saisir');
+            Route::post('absences/import', [AbsenceController::class, 'importClasses'])->name('absences.import-classes')->middleware('permission:absences.saisir');
             Route::post('sanctions', [SanctionController::class, 'store'])->name('sanctions.store')->middleware('permission:sanctions.create');
+            Route::post('sanctions/import', [SanctionController::class, 'import'])->name('sanctions.import')->middleware('permission:sanctions.create');
             Route::put('sanctions/{id}', [SanctionController::class, 'update'])->name('sanctions.update')->middleware('permission:sanctions.update');
             Route::delete('sanctions/{id}', [SanctionController::class, 'destroy'])->name('sanctions.destroy')->middleware('permission:sanctions.delete');
 

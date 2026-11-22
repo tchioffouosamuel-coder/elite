@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\AnneeScolaire;
 use App\Models\Classe;
+use App\Support\TitreSignataire;
 use App\Support\Word\EnTeteWord;
 use Illuminate\Database\Eloquent\Collection;
 use PhpOffice\PhpWord\Element\Section;
@@ -200,9 +201,9 @@ class ListeElevesService extends BaseService
 
         $droite = $table->addCell(5000, ['valign' => 'top']);
         $titre = $droite->addTextRun(['alignment' => JcTable::CENTER, 'spaceAfter' => 0]);
-        $titre->addText("Le Chef d'Établissement", ['bold' => true, 'size' => 9]);
+        $titre->addText(TitreSignataire::fr($school), ['bold' => true, 'size' => 9]);
         $titre->addTextBreak();
-        $titre->addText('The Principal', ['italic' => true, 'size' => 8]);
+        $titre->addText(TitreSignataire::en($school), ['italic' => true, 'size' => 8]);
 
         $this->ajouterVisa($droite, $school);
         $droite->addText(

@@ -5,6 +5,7 @@ namespace App\Support\Pdf;
 use App\Models\School;
 use App\Models\Setting;
 use App\Support\Pdf\Concerns\RenduDocument;
+use App\Support\TitreSignataire;
 use Carbon\CarbonInterface;
 use Endroid\QrCode\Builder\Builder;
 use Illuminate\Support\Carbon;
@@ -328,7 +329,7 @@ class GabaritRecuTicket
      */
     private function zoneSignature(School $school): string
     {
-        $signataire = Setting::get($school->id, 'recu_signataire') ?: 'La Directrice / The Principal';
+        $signataire = Setting::get($school->id, 'recu_signataire') ?: TitreSignataire::bilingue($school);
 
         return '<div class="signataire">'.$this->e($signataire).'</div>'
             .'<div class="cachet-mention">Signature et cachet<br>Signature and stamp</div>'

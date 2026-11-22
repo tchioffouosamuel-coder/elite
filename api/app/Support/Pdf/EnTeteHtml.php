@@ -37,6 +37,30 @@ class EnTeteHtml
         return self::nettoyer($valeur);
     }
 
+    /**
+     * Même en-tête, mais en texte brut sur plusieurs lignes — pour les
+     * documents qui ne savent pas rendre de HTML (cellule Excel, courriel en
+     * texte seul). Les sauts de ligne du balisage sont conservés : c'est la
+     * mise en page de l'en-tête, pas de la décoration.
+     */
+    public static function texte(?string $valeur): string
+    {
+        $rendu = self::render($valeur);
+        if ($rendu === '') {
+            return '';
+        }
+
+        $avecSauts = preg_replace('#<(br\s*/?|/p|/div|/li)>#i', "\n", $rendu) ?? $rendu;
+        $texte = html_entity_decode(strip_tags($avecSauts), ENT_QUOTES, 'UTF-8');
+
+        // Une balise fermante en fin de chaîne laisse une ligne vide finale,
+        // et l'éditeur produit volontiers des lignes blanches intercalaires.
+        return implode("\n", array_values(array_filter(
+            array_map(trim(...), explode("\n", $texte)),
+            fn (string $ligne) => $ligne !== '',
+        )));
+    }
+
     /** Filtre à la sauvegarde : ne garde que la mise en forme, jette le reste. */
     public static function nettoyer(?string $html): ?string
     {

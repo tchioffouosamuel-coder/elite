@@ -348,7 +348,7 @@ export interface NoteSequenceValeur {
   appreciation?: { id: number; label_fr: string; emoji: string | null; couleur: string | null } | null;
 }
 
-/** Une matière (secondaire) ou une compétence (primaire/maternelle) — jamais de rang ni de moyenne de classe. */
+/** Une matière (secondaire) ou une compétence (primaire/maternelle) — jamais de rang ni de moyenne de classe par matière. */
 export interface MatiereNotesEnfant {
   matiere_id?: number;
   competence_id?: number;
@@ -363,8 +363,27 @@ export interface MatiereNotesEnfant {
 }
 
 /**
- * Jamais de moyenne trimestrielle ici : réservée au bulletin officiel publié
- * (cf. ParentEspaceController::notes()).
+ * Une séquence du trimestre affiché. `intermediaire` marque celles qu'aucun
+ * bulletin ne sanctionne (la 1re du trimestre) : elles seules portent la
+ * moyenne de l'enfant et son rang de classe, renseignés dès qu'une note de la
+ * séquence existe. `rang` et `effectif_classe` restent `null` pour un élève
+ * hors du classement (pas inscrit sur l'année active) : la moyenne s'affiche
+ * alors seule.
+ */
+export interface SequenceNotesEnfant {
+  id: number;
+  libelle: string;
+  intermediaire: boolean;
+  moyenne: number | null;
+  rang: number | null;
+  effectif_classe: number | null;
+}
+
+/**
+ * Jamais de moyenne NI DE RANG TRIMESTRIELS ici : réservés au bulletin
+ * officiel publié (cf. ParentEspaceController::notes()) — seules les
+ * séquences intermédiaires en portent, par séquence (`sequences[].moyenne` /
+ * `.rang`).
  *
  * `bloque` : l'établissement masque les notes de séquence tant que l'arriéré
  * dépasse son seuil (réglage `seuil_blocage_notes`) — seuls `bloque` et
@@ -375,7 +394,7 @@ export interface NotesSequenceEnfant {
   reste_a_payer?: number;
   eleve?: { id: number; nom_complet: string };
   trimestre?: { id: number; libelle: string };
-  sequences?: { id: number; libelle: string }[];
+  sequences?: SequenceNotesEnfant[];
   matieres?: MatiereNotesEnfant[];
   competences?: MatiereNotesEnfant[];
   tendance_generale?: TendanceNote;

@@ -160,9 +160,9 @@ class SettingsCatalog
                 'key' => 'chef_etablissement_titre',
                 'groupe' => 'documents',
                 'type' => 'text',
-                'default' => "Le Chef d'Établissement",
-                'label_fr' => 'Titre du signataire',
-                'label_en' => 'Signatory title',
+                'default' => '',
+                'label_fr' => "Titre du signataire (défaut : La Directrice en maternelle et au primaire, Le Chef d'Établissement au secondaire)",
+                'label_en' => 'Signatory title (defaults to The Head Teacher in nursery and primary, The Principal in secondary)',
             ],
             [
                 'key' => 'mentions_legales',

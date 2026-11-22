@@ -22,6 +22,9 @@ use Throwable;
  */
 class BibliothequeController extends Controller
 {
+    /** Règles communes au dépôt, à l'import et au remplacement d'un fichier. */
+    private const REGLES_FICHIER = ['file', 'mimes:pdf,doc,docx,ppt,pptx,xls,xlsx,jpg,jpeg,png', 'max:20480'];
+
     public function __construct(private readonly BibliothequeService $service) {}
 
     public function index(Request $request): JsonResponse
@@ -43,7 +46,7 @@ class BibliothequeController extends Controller
         $donnees = $request->validate($this->reglesCiblage() + [
             'titre' => ['required', 'string', 'max:150'],
             'description' => ['nullable', 'string', 'max:1000'],
-            'fichier' => ['required', 'file', 'mimes:pdf,doc,docx,ppt,pptx,xls,xlsx,jpg,jpeg,png', 'max:20480'],
+            'fichier' => ['required', ...self::REGLES_FICHIER],
         ]);
 
         $schoolIds = $this->schoolIdsAccessibles($donnees['school_ids']);
@@ -67,7 +70,11 @@ class BibliothequeController extends Controller
         return ApiResponse::created($this->resumer($document), 'Document ajouté à la bibliothèque.');
     }
 
-    /** Ciblage plus fin d'un document déjà déposé (écoles, classes, destinataires) — pas de remplacement de fichier. */
+    /**
+     * Titre, description et ciblage plus fin d'un document déjà déposé
+     * (écoles, classes, destinataires) — le fichier, lui, se remplace par
+     * `remplacerFichier()`.
+     */
     public function update(Request $request, int $id): JsonResponse
     {
         $document = BibliothequeDocument::visiblePour(Tenant::schoolIds())->findOrFail($id);
@@ -101,7 +108,7 @@ class BibliothequeController extends Controller
     {
         $donnees = $request->validate($this->reglesCiblage() + [
             'fichiers' => ['required', 'array', 'min:1'],
-            'fichiers.*' => ['file', 'mimes:pdf,doc,docx,ppt,pptx,xls,xlsx,jpg,jpeg,png', 'max:20480'],
+            'fichiers.*' => self::REGLES_FICHIER,
             'description' => ['nullable', 'string', 'max:1000'],
         ]);
 
@@ -124,6 +131,23 @@ class BibliothequeController extends Controller
             $documents->map(fn (BibliothequeDocument $d) => $this->resumer($d))->values(),
             $documents->count().' document(s) ajouté(s) à la bibliothèque.',
         );
+    }
+
+    /**
+     * Remplace le fichier d'un document déjà déposé — même titre, même
+     * ciblage, mêmes destinataires : seul le contenu change (version
+     * corrigée d'un règlement, scan refait). Route séparée de `update()`
+     * parce que PHP ne lit pas de corps multipart sur un PUT.
+     */
+    public function remplacerFichier(Request $request, int $id): JsonResponse
+    {
+        $document = BibliothequeDocument::visiblePour(Tenant::schoolIds())->findOrFail($id);
+
+        $request->validate(['fichier' => ['required', ...self::REGLES_FICHIER]]);
+
+        $document = $this->service->remplacerFichier($document, $request->file('fichier'));
+
+        return ApiResponse::success($this->resumer($document), 'Fichier remplacé.');
     }
 
     public function destroy(int $id): JsonResponse

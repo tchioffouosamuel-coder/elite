@@ -2,19 +2,25 @@
 
 namespace App\Services;
 
+use App\Exports\SanctionModeleExport;
 use App\Imports\AbsenceImport;
+use App\Imports\FeuillesParClasseAdapter;
+use App\Imports\SanctionImport;
 use App\Models\AbsenceTrimestre;
 use App\Models\AnneeScolaire;
 use App\Models\Classe;
 use App\Models\Eleve;
 use App\Models\Presence;
+use App\Models\Sanction;
 use App\Models\Seance;
 use App\Models\Trimestre;
 use App\Models\User;
 use App\Services\Concerns\DetecteConflitsRemplacement;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Maatwebsite\Excel\Facades\Excel;
+use PhpOffice\PhpSpreadsheet\IOFactory;
 
 class DisciplineService extends BaseService
 {
@@ -34,7 +40,7 @@ class DisciplineService extends BaseService
      * Le primaire et la maternelle comptent des journées, déduites des
      * appels — {@see joursAbsence()}. Le secondaire compte des heures,
      * déduites des mêmes appels par durée réelle de séance
-     * ({@see \App\Services\EmploiDuTempsService::cumulAbsences()}) : un
+     * ({@see EmploiDuTempsService::cumulAbsences()}) : un
      * élève absent à un cours de 50 minutes voit ses heures non justifiées
      * augmenter de 50 minutes, quel que soit le motif — seul un motif
      * reconnu (hors « inconnu ») saisi à l'appel la justifie déjà à ce
@@ -171,6 +177,7 @@ class DisciplineService extends BaseService
         foreach ($presences->groupBy(fn (Presence $p) => $p->seance->date_seance->toDateString()) as $date => $pointages) {
             if ($pointages->whereIn('statut', self::STATUTS_PRESENCE)->isNotEmpty()) {
                 $jours[$date] = 'present';
+
                 continue;
             }
 
@@ -244,7 +251,7 @@ class DisciplineService extends BaseService
 
     /**
      * Valide puis écrit un fichier de corrections d'assiduité — même
-     * garantie que {@see \App\Services\NoteService::importFromExcel()} :
+     * garantie que {@see NoteService::importFromExcel()} :
      * les lignes invalides sont rapportées sans bloquer les autres, mais si
      * au moins une ligne valide remplacerait une correction déjà saisie et
      * différente, RIEN n'est écrit tant que le client n'a pas confirmé via
@@ -318,6 +325,236 @@ class DisciplineService extends BaseService
                 'errors' => $import->failures(),
                 'confirmation_requise' => false,
                 'conflits' => [],
+            ];
+        });
+    }
+
+    /**
+     * Classes du secondaire que les modèles groupés (assiduité, sanctions)
+     * couvrent : celles du périmètre de l'utilisateur, réduites à une seule
+     * si l'écran en a choisi une. Le primaire et la maternelle en sont
+     * exclus — l'assiduité s'y déduit des appels et aucune sanction n'y est
+     * prononcée.
+     *
+     * @return Collection<int, Classe>
+     */
+    public function classesPourModele(array|int $schoolIds, ?User $user, ?int $classeId = null): Collection
+    {
+        return Classe::forSchool($schoolIds)
+            ->dansPerimetre($user)
+            ->whereHas('school', fn ($q) => $q->where('type', 'secondaire'))
+            ->when($classeId, fn ($q, $id) => $q->where('id', $id))
+            ->with('school')
+            ->get()
+            ->sortBy(fn (Classe $classe) => $classe->school->name.' '.$classe->nom)
+            ->values();
+    }
+
+    /**
+     * Rapproche chaque feuille d'un classeur groupé de sa classe, par l'id en
+     * préfixe du titre (« {id} Nom », posé par les feuilles de modèle) : une
+     * feuille renommée, réordonnée ou supprimée entre le téléchargement et le
+     * renvoi retombe quand même sur la bonne classe, et une feuille sans id
+     * reconnu (feuille d'aide, onglet ajouté à la main) est écartée.
+     *
+     * @param  Collection<int, Classe>  $classes  classes autorisées, indexées par id
+     * @return array{0: array<int, Classe>, 1: list<string>} positions de feuille → classe, puis titres écartés
+     */
+    public function feuillesParClasse(UploadedFile $file, Collection $classes): array
+    {
+        $lecteur = IOFactory::createReaderForFile($file->getRealPath());
+        $lecteur->setReadDataOnly(true);
+
+        $parClasse = [];
+        $ignorees = [];
+
+        foreach ($lecteur->listWorksheetInfo($file->getRealPath()) as $index => $info) {
+            $titre = $info['worksheetName'];
+            $classe = preg_match('/^(\d+)\b/', $titre, $m) ? $classes->get((int) $m[1]) : null;
+
+            if ($classe === null) {
+                $ignorees[] = $titre;
+
+                continue;
+            }
+
+            $parClasse[$index] = $classe;
+        }
+
+        return [$parClasse, $ignorees];
+    }
+
+    /**
+     * Import groupé de l'assiduité : un seul classeur, une feuille par classe
+     * — même garantie de non-écrasement que la version classe par classe
+     * ({@see importerAbsencesDepuisExcel()}), appliquée cette fois à toutes
+     * les feuilles d'un coup : si une seule ligne remplacerait une correction
+     * déjà saisie et différente, RIEN n'est écrit tant que le client n'a pas
+     * confirmé.
+     *
+     * @param  Collection<int, Classe>  $classes  classes autorisées, indexées par id
+     * @return array{imported: int, failed: int, errors: mixed, classes: int, feuilles_ignorees: list<string>, confirmation_requise: bool, conflits: array}
+     */
+    public function importerAbsencesGroupeDepuisExcel(Collection $classes, Trimestre $trimestre, UploadedFile $file, ?User $user, bool $confirmerRemplacement = false): array
+    {
+        [$parFeuille, $ignorees] = $this->feuillesParClasse($file, $classes);
+
+        abort_if(
+            $parFeuille === [],
+            422,
+            'Aucune feuille de ce classeur ne correspond à une classe : téléchargez le modèle et remplissez-le sans renommer les feuilles.'
+        );
+
+        $imports = [];
+        foreach ($parFeuille as $index => $classe) {
+            $imports[$index] = new AbsenceImport($classe->school_id, $classe->eleves()->pluck('id')->flip());
+        }
+
+        return $this->transaction(function () use ($imports, $file, $trimestre, $user, $confirmerRemplacement, $parFeuille, $ignorees) {
+            Excel::import(new FeuillesParClasseAdapter($imports), $file);
+
+            $lignes = [];
+            $echecs = [];
+            foreach ($imports as $import) {
+                $lignes = [...$lignes, ...$import->lignes];
+                $echecs = [...$echecs, ...$import->failures()];
+            }
+
+            $existantes = AbsenceTrimestre::where('trimestre_id', $trimestre->id)
+                ->whereIn('eleve_id', collect($lignes)->pluck('eleve_id'))
+                ->get()->keyBy('eleve_id');
+            $noms = Eleve::whereIn('id', collect($lignes)->pluck('eleve_id'))->pluck('nom_complet', 'id');
+
+            $conflits = $this->detecterConflits(
+                $lignes,
+                $existantes,
+                fn (array $l) => $l['eleve_id'],
+                fn (array $l, AbsenceTrimestre $existante) => (float) $existante->heures_justifiees !== $l['heures_justifiees']
+                    || (float) $existante->heures_non_justifiees !== $l['heures_non_justifiees'],
+                fn (array $l, AbsenceTrimestre $existante) => [
+                    'eleve_id' => $l['eleve_id'],
+                    'nom_complet' => $noms->get($l['eleve_id']),
+                    'heures_actuelles' => ['justifiees' => (float) $existante->heures_justifiees, 'non_justifiees' => (float) $existante->heures_non_justifiees],
+                    'heures_fichier' => ['justifiees' => $l['heures_justifiees'], 'non_justifiees' => $l['heures_non_justifiees']],
+                ],
+            );
+
+            $base = [
+                'failed' => count($echecs),
+                'errors' => $echecs,
+                'classes' => count($parFeuille),
+                'feuilles_ignorees' => $ignorees,
+            ];
+
+            if ($conflits !== [] && ! $confirmerRemplacement) {
+                return [...$base, 'imported' => 0, 'confirmation_requise' => true, 'conflits' => $conflits];
+            }
+
+            $personnelId = $user?->personnel?->id;
+            $count = 0;
+            foreach ($lignes as $ligne) {
+                AbsenceTrimestre::updateOrCreate(
+                    ['eleve_id' => $ligne['eleve_id'], 'trimestre_id' => $trimestre->id],
+                    [
+                        'heures_justifiees' => $ligne['heures_justifiees'],
+                        'heures_non_justifiees' => $ligne['heures_non_justifiees'],
+                        'mis_a_jour_par' => $personnelId,
+                    ]
+                );
+                $count++;
+            }
+
+            return [...$base, 'imported' => $count, 'confirmation_requise' => false, 'conflits' => []];
+        });
+    }
+
+    /**
+     * Import groupé des sanctions : un classeur, une feuille par classe, une
+     * ligne par sanction (cf. {@see SanctionModeleExport}).
+     *
+     * Les sanctions importées arrivent « en attente », comme celles saisies à
+     * l'écran : c'est le conseil de discipline qui tranche, pas un fichier.
+     * Une sanction déjà enregistrée pour le même élève, le même jour et du
+     * même type n'est pas recréée — réimporter deux fois le même fichier ne
+     * double le casier de personne.
+     *
+     * @param  Collection<int, Classe>  $classes  classes autorisées, indexées par id
+     * @return array{imported: int, ignored: int, failed: int, erreurs: list<array>, classes: int, feuilles_ignorees: list<string>}
+     */
+    public function importerSanctionsDepuisExcel(Collection $classes, Trimestre $trimestre, UploadedFile $file, ?User $user): array
+    {
+        [$parFeuille, $ignorees] = $this->feuillesParClasse($file, $classes);
+
+        abort_if(
+            $parFeuille === [],
+            422,
+            'Aucune feuille de ce classeur ne correspond à une classe : téléchargez le modèle et remplissez-le sans renommer les feuilles.'
+        );
+
+        $imports = [];
+        foreach ($parFeuille as $index => $classe) {
+            $eleves = $classe->eleves()->where('statut', 'actif')->inscritAnneeActive()->get()->keyBy('id');
+            $imports[$index] = new SanctionImport($eleves, $classe->nom);
+        }
+
+        return $this->transaction(function () use ($imports, $file, $trimestre, $user, $parFeuille, $ignorees) {
+            Excel::import(new FeuillesParClasseAdapter($imports), $file);
+
+            $personnelId = $user?->personnel?->id;
+            $importees = 0;
+            $doublons = 0;
+            $erreurs = [];
+
+            foreach ($imports as $index => $import) {
+                $classe = $parFeuille[$index];
+                $erreurs = [...$erreurs, ...$import->erreurs];
+
+                foreach ($import->lignes as $ligne) {
+                    $dejaLa = Sanction::where('eleve_id', $ligne['eleve_id'])
+                        ->where('type', $ligne['type'])
+                        ->whereDate('date_sanction', $ligne['date_sanction'])
+                        ->exists();
+
+                    if ($dejaLa) {
+                        $doublons++;
+
+                        continue;
+                    }
+
+                    $donnees = [
+                        'eleve_id' => $ligne['eleve_id'],
+                        'classe_id' => $classe->id,
+                        'trimestre_id' => $trimestre->id,
+                        'type' => $ligne['type'],
+                        'duree_jours' => $ligne['duree_jours'],
+                        'motif' => $ligne['motif'],
+                        'commentaire' => $ligne['commentaire'],
+                        'date_sanction' => $ligne['date_sanction'],
+                        'statut' => 'en_attente',
+                        'enregistre_par' => $personnelId,
+                    ];
+
+                    // Même règle qu'à la saisie : une exclusion temporaire se
+                    // borne à partir de sa seule durée — personne n'a à
+                    // ressaisir « du X au Y » dans le fichier.
+                    if ($ligne['type'] === 'exclusion_temporaire') {
+                        $debut = Carbon::parse($ligne['date_sanction']);
+                        $donnees['date_debut'] = $debut->toDateString();
+                        $donnees['date_fin'] = $debut->copy()->addDays($ligne['duree_jours'] - 1)->toDateString();
+                    }
+
+                    Sanction::create($donnees);
+                    $importees++;
+                }
+            }
+
+            return [
+                'imported' => $importees,
+                'ignored' => $doublons,
+                'failed' => count($erreurs),
+                'erreurs' => $erreurs,
+                'classes' => count($parFeuille),
+                'feuilles_ignorees' => $ignorees,
             ];
         });
     }

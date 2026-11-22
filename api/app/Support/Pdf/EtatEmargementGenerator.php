@@ -5,6 +5,7 @@ namespace App\Support\Pdf;
 use App\Models\BulletinPaie;
 use App\Models\School;
 use App\Support\Pdf\Concerns\RenduDocument;
+use App\Support\TitreSignataire;
 use Illuminate\Support\Collection;
 use Mpdf\Output\Destination;
 
@@ -23,11 +24,11 @@ class EtatEmargementGenerator
 
     /**
      * @param  Collection<int, School>  $schools  Un établissement par page — le
-     *                                             super admin en mode agrégé
-     *                                             (aucun X-School-Id) voit tout
-     *                                             le complexe, pas seulement
-     *                                             l'école par défaut de son
-     *                                             compte.
+     *                                            super admin en mode agrégé
+     *                                            (aucun X-School-Id) voit tout
+     *                                            le complexe, pas seulement
+     *                                            l'école par défaut de son
+     *                                            compte.
      * @param  Collection<int, BulletinPaie>  $bulletins  Bulletins de tous les établissements listés, mélangés.
      */
     public function build(Collection $schools, Collection $bulletins, string $periode): string
@@ -140,7 +141,7 @@ class EtatEmargementGenerator
             .'Fait à '.$this->e($ville !== '' ? $ville : '…………').', le '.date('d/m/Y')
             .'</td>'
             .'<td class="no-border" style="width:50%;text-align:center;font-size:2.8mm;">'
-            .'<b>Le Chef d\'Établissement</b><br><span style="color:'.self::ACCENT.';">The Principal</span><br><br><br><br>'
+            .'<b>'.$this->e(TitreSignataire::fr($school)).'</b><br><span style="color:'.self::ACCENT.';">'.$this->e(TitreSignataire::en($school)).'</span><br><br><br><br>'
             .'<span style="border-top:0.4px solid #000;">Signature et cachet</span>'
             .'</td></tr></table>';
     }

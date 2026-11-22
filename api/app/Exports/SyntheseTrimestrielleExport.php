@@ -2,6 +2,9 @@
 
 namespace App\Exports;
 
+use App\Models\Appreciation;
+use App\Support\LibelleTrimestre;
+use App\Support\Pdf\EnTeteHtml;
 use Maatwebsite\Excel\Concerns\FromArray;
 use Maatwebsite\Excel\Concerns\WithColumnWidths;
 use Maatwebsite\Excel\Concerns\WithCustomValueBinder;
@@ -34,14 +37,30 @@ class SyntheseTrimestrielleExport extends DefaultValueBinder implements FromArra
 
     private const FOND_MOYENNE = 'DCE8F8';
 
+    private const FOND_RANG = 'F7E3CC';
+
     /** Colonnes d'identification, répétées en tête de chaque ligne. */
     private const COLONNES_FIXES = 3;
 
     public function __construct(private readonly array $donnees) {}
 
+    /**
+     * Nombre de lignes du cartouche, cartouche compris la ligne vide qui le
+     * détache de la grille — variable, puisque la maternelle y ajoute la
+     * légende de ses niveaux. Tous les calculs de style partent de là.
+     *
+     * L'import, lui, ne compte pas ces lignes : il repère l'en-tête du
+     * tableau à son contenu (cf. SyntheseTrimestrielleService::isolerEntetes()),
+     * et un cartouche plus haut ou plus court ne le gêne pas.
+     */
+    private function lignesCartouche(): int
+    {
+        return count($this->cartouche());
+    }
+
     public function title(): string
     {
-        $nom = $this->donnees['classe']->nom.' - '.$this->donnees['trimestre']->libelle;
+        $nom = $this->donnees['classe']->nom.' - '.LibelleTrimestre::fr($this->donnees['trimestre']);
 
         return mb_substr(preg_replace('/[\\\\\/\?\*\[\]:]/u', '-', $nom), 0, 31);
     }
@@ -64,10 +83,70 @@ class SyntheseTrimestrielleExport extends DefaultValueBinder implements FromArra
                 $ligne[] = $eleve['moyennes'][$colonne['cle']] ?? null;
             }
 
+            foreach ($this->donnees['colonnes_rang'] as $colonne) {
+                $ligne[] = $eleve['rangs'][$colonne['cle']] ?? null;
+            }
+
             $lignes[] = $ligne;
         }
 
-        return [$groupes, $colonnes, ...$lignes];
+        return [...$this->cartouche(), $groupes, $colonnes, ...$lignes];
+    }
+
+    /**
+     * Cartouche d'en-tête, sur autant de lignes d'une seule cellule
+     * (fusionnée à l'affichage). L'en-tête riche des paramètres est aplati en
+     * texte : une cellule Excel ne rend pas de HTML.
+     *
+     * En maternelle, une ligne de plus porte la légende des niveaux : les
+     * cases du tableau ne contiennent qu'un chiffre, et c'est cette ligne qui
+     * dit ce que 3, 2 et 1 veulent dire.
+     *
+     * @return list<list<?string>>
+     */
+    private function cartouche(): array
+    {
+        $school = $this->donnees['school'];
+        $classe = $this->donnees['classe'];
+
+        $contexte = implode('  ·  ', array_filter([
+            'Classe : '.$classe->nom,
+            'Année scolaire : '.($this->donnees['annee']?->libelle ?? '—'),
+            'Effectif : '.count($this->donnees['eleves']),
+        ]));
+
+        return array_values(array_filter([
+            [EnTeteHtml::texte($school->header_fr) ?: (string) $school->name],
+            [EnTeteHtml::texte($school->header_en) ?: (string) $school->name],
+            ['Synthèse des notes — '.LibelleTrimestre::fr($this->donnees['trimestre']).'  ·  '.$contexte],
+            $this->legendeNiveaux(),
+            [null],
+        ]));
+    }
+
+    /**
+     * Légende de la maternelle : « 3 = 🙂 Acquis · 2 = 😐 … ». Le chiffre
+     * d'abord, puisque c'est lui qui est dans les cases ; l'émoji ensuite,
+     * parce que c'est lui que l'enseignante coche à l'écran et reconnaît sur
+     * le bulletin.
+     *
+     * @return list<?string>|null
+     */
+    private function legendeNiveaux(): ?array
+    {
+        if (empty($this->donnees['maternelle'])) {
+            return null;
+        }
+
+        $legende = collect($this->donnees['appreciations'])
+            ->map(function (array $niveau) {
+                $emoji = $niveau['emoji'] ? Appreciation::nettoyerEmoji($niveau['emoji']).' ' : '';
+
+                return "{$niveau['numero']} = {$emoji}{$niveau['label_fr']}";
+            })
+            ->implode('  ·  ');
+
+        return ["Niveaux d'appréciation : ".$legende.'  —  une case vide signifie « non évalué ».'];
     }
 
     /**
@@ -96,6 +175,11 @@ class SyntheseTrimestrielleExport extends DefaultValueBinder implements FromArra
             $colonnes[] = $colonne['libelle'];
         }
 
+        foreach ($this->donnees['colonnes_rang'] as $i => $colonne) {
+            $groupes[] = $i === 0 ? 'Rang' : null;
+            $colonnes[] = $colonne['libelle'];
+        }
+
         return [$groupes, $colonnes];
     }
 
@@ -103,7 +187,7 @@ class SyntheseTrimestrielleExport extends DefaultValueBinder implements FromArra
      * Plan des colonnes de données : pour chaque index (1-indexé), si elle se
      * corrige et où commence son groupe.
      *
-     * @return list<array{index:int, saisissable:bool, debut_groupe:bool, moyenne:bool}>
+     * @return list<array{index:int, saisissable:bool, debut_groupe:bool, fond: ?string}>
      */
     private function plan(): array
     {
@@ -113,12 +197,16 @@ class SyntheseTrimestrielleExport extends DefaultValueBinder implements FromArra
         foreach ($this->donnees['unites'] as $unite) {
             foreach ($unite['colonnes'] as $i => $colonne) {
                 $plan[] = ['index' => ++$index, 'saisissable' => $colonne['saisissable'],
-                    'debut_groupe' => $i === 0, 'moyenne' => false];
+                    'debut_groupe' => $i === 0, 'fond' => $colonne['rang'] ? self::FOND_RANG : self::FOND_CALCULE];
             }
         }
 
         foreach ($this->donnees['colonnes_moyenne'] as $i => $colonne) {
-            $plan[] = ['index' => ++$index, 'saisissable' => false, 'debut_groupe' => $i === 0, 'moyenne' => true];
+            $plan[] = ['index' => ++$index, 'saisissable' => false, 'debut_groupe' => $i === 0, 'fond' => self::FOND_MOYENNE];
+        }
+
+        foreach ($this->donnees['colonnes_rang'] as $i => $colonne) {
+            $plan[] = ['index' => ++$index, 'saisissable' => false, 'debut_groupe' => $i === 0, 'fond' => self::FOND_RANG];
         }
 
         return $plan;
@@ -146,49 +234,73 @@ class SyntheseTrimestrielleExport extends DefaultValueBinder implements FromArra
     {
         $plan = $this->plan();
         $derniereColonne = Coordinate::stringFromColumnIndex(self::COLONNES_FIXES + count($plan));
-        $derniereLigne = max($sheet->getHighestRow(), 3);
 
-        $sheet->freezePane('D3');
-        $sheet->getStyle("A1:{$derniereColonne}2")->getFont()->setBold(true);
-        $sheet->getStyle("A1:{$derniereColonne}2")->getFill()
+        // Le tableau commence sous le cartouche : ses deux lignes d'en-tête,
+        // puis les données.
+        $groupes = $this->lignesCartouche() + 1;
+        $sousColonnes = $groupes + 1;
+        $premiereDonnee = $sousColonnes + 1;
+        $derniereLigne = max($sheet->getHighestRow(), $premiereDonnee);
+
+        $this->stylerCartouche($sheet, $derniereColonne);
+
+        $sheet->freezePane('D'.$premiereDonnee);
+        $sheet->getStyle("A{$groupes}:{$derniereColonne}{$sousColonnes}")->getFont()->setBold(true);
+        $sheet->getStyle("A{$groupes}:{$derniereColonne}{$sousColonnes}")->getFill()
             ->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB(self::FOND_ENTETE);
-        $sheet->getStyle("A1:{$derniereColonne}2")->getAlignment()->setWrapText(true)
+        $sheet->getStyle("A{$groupes}:{$derniereColonne}{$sousColonnes}")->getAlignment()->setWrapText(true)
             ->setHorizontal(Alignment::HORIZONTAL_CENTER)->setVertical(Alignment::VERTICAL_CENTER);
-        $sheet->getRowDimension(1)->setRowHeight(34);
+        $sheet->getRowDimension($groupes)->setRowHeight(34);
 
         foreach (['A', 'B', 'C'] as $colonne) {
-            $sheet->mergeCells("{$colonne}1:{$colonne}2");
+            $sheet->mergeCells("{$colonne}{$groupes}:{$colonne}{$sousColonnes}");
         }
 
-        $this->fusionnerGroupes($sheet, $plan, $derniereColonne);
+        $this->fusionnerGroupes($sheet, $plan, $derniereColonne, $groupes);
 
         foreach ($plan as $colonne) {
             $lettre = Coordinate::stringFromColumnIndex($colonne['index']);
             $sheet->getColumnDimension($lettre)->setWidth(8);
-            $sheet->getStyle("{$lettre}3:{$lettre}{$derniereLigne}")
+            $sheet->getStyle("{$lettre}{$premiereDonnee}:{$lettre}{$derniereLigne}")
                 ->getAlignment()->setHorizontal(Alignment::HORIZONTAL_CENTER);
 
             if ($colonne['saisissable']) {
                 // Seules les cases corrigeables restent déverrouillées : la
                 // feuille est protégée juste en dessous.
-                $sheet->getStyle("{$lettre}3:{$lettre}{$derniereLigne}")->getProtection()
+                $sheet->getStyle("{$lettre}{$premiereDonnee}:{$lettre}{$derniereLigne}")->getProtection()
                     ->setLocked(Protection::PROTECTION_UNPROTECTED);
 
                 continue;
             }
 
-            $sheet->getStyle("{$lettre}3:{$lettre}{$derniereLigne}")->getFill()
-                ->setFillType(Fill::FILL_SOLID)->getStartColor()
-                ->setRGB($colonne['moyenne'] ? self::FOND_MOYENNE : self::FOND_CALCULE);
+            $sheet->getStyle("{$lettre}{$premiereDonnee}:{$lettre}{$derniereLigne}")->getFill()
+                ->setFillType(Fill::FILL_SOLID)->getStartColor()->setRGB($colonne['fond']);
         }
 
         // Protection sans mot de passe : elle signale ce qui se corrige sans
         // jamais enfermer qui que ce soit (Révision ▸ Ôter la protection).
         $sheet->getProtection()->setSheet(true);
-        $sheet->getStyle("A3:C{$derniereLigne}")->getProtection()
+        $sheet->getStyle("A{$premiereDonnee}:C{$derniereLigne}")->getProtection()
             ->setLocked(Protection::PROTECTION_PROTECTED);
 
         return [];
+    }
+
+    /** Cartouche : une bande pleine largeur par ligne, le titre détaché du reste. */
+    private function stylerCartouche(Worksheet $sheet, string $derniereColonne): void
+    {
+        for ($ligne = 1; $ligne <= $this->lignesCartouche(); $ligne++) {
+            $sheet->mergeCells("A{$ligne}:{$derniereColonne}{$ligne}");
+            $sheet->getStyle("A{$ligne}")->getAlignment()->setWrapText(true)
+                ->setHorizontal(Alignment::HORIZONTAL_CENTER)->setVertical(Alignment::VERTICAL_CENTER);
+        }
+
+        // Les deux premières lignes portent l'en-tête de l'établissement, la
+        // troisième le titre du document : seule celle-ci est mise en avant.
+        $sheet->getStyle('A1:A2')->getFont()->setSize(10);
+        $sheet->getStyle('A3')->getFont()->setBold(true)->setSize(12);
+        $sheet->getRowDimension(1)->setRowHeight(-1);
+        $sheet->getRowDimension(2)->setRowHeight(-1);
     }
 
     /**
@@ -196,8 +308,9 @@ class SyntheseTrimestrielleExport extends DefaultValueBinder implements FromArra
      * que la ligne 1 se lise comme un bandeau de matières.
      *
      * @param  list<array{index:int, saisissable:bool, debut_groupe:bool, moyenne:bool}>  $plan
+     * @param  int  $ligne  ligne du bandeau des unités, décalée par le cartouche
      */
-    private function fusionnerGroupes(Worksheet $sheet, array $plan, string $derniereColonne): void
+    private function fusionnerGroupes(Worksheet $sheet, array $plan, string $derniereColonne, int $ligne): void
     {
         $debut = null;
 
@@ -208,7 +321,7 @@ class SyntheseTrimestrielleExport extends DefaultValueBinder implements FromArra
 
             $fin = ($colonne['index'] ?? Coordinate::columnIndexFromString($derniereColonne) + 1) - 1;
             if ($debut !== null && $fin > $debut) {
-                $sheet->mergeCells(Coordinate::stringFromColumnIndex($debut).'1:'.Coordinate::stringFromColumnIndex($fin).'1');
+                $sheet->mergeCells(Coordinate::stringFromColumnIndex($debut).$ligne.':'.Coordinate::stringFromColumnIndex($fin).$ligne);
             }
 
             $debut = $colonne['index'] ?? null;

@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Exports\AbsenceModeleClassesExport;
 use App\Exports\AbsenceModeleExport;
 use App\Helpers\ApiResponse;
 use App\Http\Controllers\Controller;
@@ -95,6 +96,69 @@ class AbsenceController extends Controller
         }
 
         return ApiResponse::success($result, "{$result['imported']} correction(s) importée(s).");
+    }
+
+    /**
+     * Modèle d'assiduité de tout l'établissement : une feuille de calcul par
+     * classe du secondaire, à remplir hors ligne puis renvoyer d'un bloc via
+     * {@see importClasses()} — le pendant « toutes classes » de
+     * {@see modele()}, pour ne pas enchaîner vingt allers-retours un trimestre
+     * entier d'absences.
+     */
+    public function modeleClasses(Request $request): BinaryFileResponse
+    {
+        $classes = $this->service->classesPourModele(
+            Tenant::schoolIds(),
+            $request->user(),
+            $request->integer('classe_id') ?: null,
+        );
+
+        abort_if(
+            $classes->isEmpty(),
+            404,
+            "Aucune classe du secondaire à exporter : au primaire et en maternelle, l'assiduité se déduit des appels."
+        );
+
+        return Excel::download(
+            new AbsenceModeleClassesExport($classes, fn (Classe $classe) => $this->service->lignesModele($classe)),
+            'modele-absences-'.now()->toDateString().'.xlsx',
+        );
+    }
+
+    /** Renvoi du classeur rempli par {@see modeleClasses()} : toutes les feuilles d'un coup. */
+    public function importClasses(Request $request): JsonResponse
+    {
+        $request->validate([
+            'file' => ['required', 'file', 'mimes:xlsx,xls', 'max:20480'],
+            'trimestre_id' => ['required', 'integer'],
+        ]);
+
+        // Le trimestre appartient à une seule école : c'est lui qui désigne
+        // celle dont les classes seront reconnues dans le classeur, même en
+        // mode agrégé.
+        $trimestre = Trimestre::whereHas(
+            'anneeScolaire',
+            fn ($q) => $q->whereIn('school_id', Tenant::schoolIds())
+        )->with('anneeScolaire')->findOrFail($request->integer('trimestre_id'));
+
+        $classes = $this->service
+            ->classesPourModele($trimestre->anneeScolaire->school_id, $request->user())
+            ->keyBy('id');
+
+        $result = $this->service->importerAbsencesGroupeDepuisExcel(
+            $classes, $trimestre, $request->file('file'), $request->user(),
+            $request->boolean('confirmer_remplacement'),
+        );
+
+        if ($result['confirmation_requise']) {
+            return ApiResponse::error(
+                'Cet import remplacerait des corrections déjà saisies : ajoutez confirmer_remplacement=1 pour confirmer.',
+                409,
+                ['conflits' => $result['conflits'], 'failed' => $result['failed'], 'errors' => $result['errors']],
+            );
+        }
+
+        return ApiResponse::success($result, "{$result['imported']} correction(s) importée(s) sur {$result['classes']} classe(s).");
     }
 
     public function bilan(Request $request, int $classeId): JsonResponse

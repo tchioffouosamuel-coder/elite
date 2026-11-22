@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { clsx } from 'clsx'
 import { Check, FileDown, Plus, Trash2, X } from 'lucide-react'
 import { fetchSanctions, updateSanction, deleteSanction, ouvrirPvConseil } from '@/features/discipline/api'
 import { SanctionFormModal } from '@/features/discipline/SanctionFormModal'
@@ -12,10 +13,18 @@ import { Button } from '@/shared/ui/Button'
 import { Select } from '@/shared/ui/Field'
 import { DataTable, type Colonne } from '@/shared/ui/DataTable'
 import { Badge } from '@/shared/ui/Badge'
+import { Card } from '@/shared/ui/Card'
+import { ImportExportBar } from '@/shared/ui/ImportExportBar'
 import { Spinner } from '@/shared/ui/Feedback'
 import { triEcoleSousSystemeNiveauClasse } from '@/shared/lib/triHierarchique'
 import { confirmerSuppression, confirmer, erreur, succes } from '@/shared/lib/alertes'
 import type { ApiError } from '@/shared/types/api'
+
+/** Mêmes libellés que les en-têtes posées par `SanctionModeleClasseSheet` côté API. */
+const COLONNES_IMPORT_SANCTIONS = ['Matricule', 'Nom complet', 'Type', 'Durée (jours)', 'Date', 'Motif', 'Commentaire']
+
+/** Mêmes libellés que `AbsenceModeleClasseSheet`, repris de l'onglet Absences d'une classe. */
+const COLONNES_IMPORT_ABSENCES = ['Matricule', 'Nom complet', 'Heures justifiées', 'Heures non justifiées']
 
 const TYPE_TONE: Record<TypeSanction, 'gold' | 'red' | 'neutral' | 'blue'> = {
   avertissement: 'blue',
@@ -49,6 +58,11 @@ export function SanctionsPage() {
   })
 
   const invalidate = () => queryClient.invalidateQueries({ queryKey: ['sanctions'] })
+
+  // Deux registres, deux privilèges : le surveillant qui corrige l'assiduité
+  // n'est pas forcément celui qui prononce les sanctions.
+  const peutImporterSanctions = can('sanctions.create')
+  const peutImporterAbsences = can('absences.saisir')
 
   const triSanctions = triEcoleSousSystemeNiveauClasse<Sanction>({
     ecole: (s) => s.school?.name,
@@ -208,6 +222,60 @@ export function SanctionsPage() {
           </option>
         ))}
       </Select>
+
+      {/* Le registre se tient souvent sur papier d'un bout à l'autre du
+          trimestre : plutôt que de ressaisir sanction par sanction, on
+          télécharge un classeur (une feuille par classe), on le remplit hors
+          ligne, et on le renvoie d'un bloc. L'assiduité suit le même chemin —
+          les absences et les retards sont ce qui remplit le plus ces
+          registres. */}
+      {trimestreActif && (peutImporterSanctions || peutImporterAbsences) && (
+        <Card className="flex flex-col gap-4">
+          {peutImporterSanctions && (
+            <div className="flex flex-wrap items-center gap-3">
+              <div className="mr-auto">
+                <p className="text-sm font-semibold text-navy-800">{t('discipline.modele_sanctions')}</p>
+                <p className="text-xs text-navy-400">{t('discipline.modele_sanctions_hint')}</p>
+              </div>
+              <ImportExportBar
+                titreImport={t('discipline.import_sanctions_title')}
+                modeleUrl="sanctions/modele"
+                importUrl="sanctions/import"
+                colonnes={COLONNES_IMPORT_SANCTIONS}
+                nomFichier="sanctions"
+                // Les sanctions déjà enregistrées se consultent à l'écran et
+                // s'impriment au PV : pas d'export tableur à maintenir en plus.
+                peutExporter={false}
+                exportParams={{ classe_id: classeFiltre ? Number(classeFiltre) : undefined }}
+                extraFields={{ trimestre_id: trimestreActif.id }}
+                note={t('discipline.import_sanctions_note')}
+                onImported={invalidate}
+              />
+            </div>
+          )}
+
+          {peutImporterAbsences && (
+            <div className={clsx('flex flex-wrap items-center gap-3', peutImporterSanctions && 'border-t border-navy-100/70 pt-4')}>
+              <div className="mr-auto">
+                <p className="text-sm font-semibold text-navy-800">{t('discipline.modele_absences')}</p>
+                <p className="text-xs text-navy-400">{t('discipline.modele_absences_hint')}</p>
+              </div>
+              <ImportExportBar
+                titreImport={t('discipline.import_title')}
+                modeleUrl="absences/modele"
+                importUrl="absences/import"
+                colonnes={COLONNES_IMPORT_ABSENCES}
+                nomFichier="absences"
+                peutExporter={false}
+                exportParams={{ classe_id: classeFiltre ? Number(classeFiltre) : undefined }}
+                extraFields={{ trimestre_id: trimestreActif.id }}
+                note={t('discipline.import_absences_note')}
+                onImported={() => queryClient.invalidateQueries({ queryKey: ['absences'] })}
+              />
+            </div>
+          )}
+        </Card>
+      )}
 
       {isLoading ? (
         <Spinner />

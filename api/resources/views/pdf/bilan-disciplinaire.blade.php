@@ -26,7 +26,7 @@
 <div class="doc-title">
     <div class="fr">Bilan disciplinaire — {{ $classe->nom }}</div>
     <div class="en">Discipline report — {{ $classe->nom }}</div>
-    <div class="meta">{{ $trimestre->libelle }} — Année scolaire {{ $trimestre->anneeScolaire->libelle }}</div>
+    <div class="meta">{{ \App\Support\LibelleTrimestre::fr($trimestre) }} — Année scolaire {{ $trimestre->anneeScolaire->libelle }}</div>
 </div>
 
 <table class="datatable">
@@ -80,7 +80,7 @@
 
 @include('pdf.partials.signatures', ['school' => $classe->school, 'roles' => [
     ['fr' => 'Le Surveillant Général', 'en' => 'Discipline Master'],
-    ['fr' => "Le Chef d'Établissement", 'en' => "Principal"],
+    ['fr' => \App\Support\TitreSignataire::fr($classe->school), 'en' => \App\Support\TitreSignataire::en($classe->school, false), 'visa' => true],
 ]])
 
 </body>

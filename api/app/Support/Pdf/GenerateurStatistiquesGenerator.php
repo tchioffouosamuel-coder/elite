@@ -2,6 +2,7 @@
 
 namespace App\Support\Pdf;
 
+use App\Support\LibelleTrimestre;
 use Mpdf\Mpdf;
 
 class GenerateurStatistiquesGenerator
@@ -37,7 +38,7 @@ class GenerateurStatistiquesGenerator
         $statsConsolidees = $stats['stats_consolidees'] ?? [];
 
         $nomDept = $departement['nom'] ?? 'Département';
-        $libelleTrimestre = $trimestre['libelle'] ?? 'Trimestre';
+        $libelleTrimestre = LibelleTrimestre::fr($trimestre) ?: 'Trimestre';
         $effectifTotal = $statsConsolidees['effectif_total'] ?? 0;
         $moyenneGenerale = $statsConsolidees['moyenne_generale'] ?? null;
         $tauxReussiteMoyen = $statsConsolidees['taux_reussite_moyen'] ?? null;

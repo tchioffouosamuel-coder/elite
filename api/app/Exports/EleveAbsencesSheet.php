@@ -4,6 +4,7 @@ namespace App\Exports;
 
 use App\Models\AbsenceTrimestre;
 use App\Models\Eleve;
+use App\Support\LibelleTrimestre;
 use Illuminate\Support\Collection;
 use Maatwebsite\Excel\Concerns\FromArray;
 use Maatwebsite\Excel\Concerns\ShouldAutoSize;
@@ -31,7 +32,7 @@ class EleveAbsencesSheet implements FromArray, ShouldAutoSize, WithHeadings, Wit
                 $eleve?->matricule,
                 $eleve?->nom_complet,
                 $eleve?->classe?->nom,
-                $absence->trimestre?->libelle,
+                $absence->trimestre !== null ? LibelleTrimestre::fr($absence->trimestre) : null,
                 (float) $absence->heures_justifiees,
                 (float) $absence->heures_non_justifiees,
                 (float) $absence->heures_justifiees + (float) $absence->heures_non_justifiees,

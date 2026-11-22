@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<title>Palmarès — {{ $trimestre->libelle }}</title>
+<title>Palmarès — {{ \App\Support\LibelleTrimestre::fr($trimestre) }}</title>
 @include('pdf.partials.styles')
 <style>
     .rang { font-weight: bold; color: #39b54a; }
@@ -15,8 +15,8 @@
 @include('pdf.partials.header', ['school' => $school])
 
 <div class="doc-title">
-    <div class="fr">Palmarès — {{ $trimestre->libelle }}</div>
-    <div class="en">Honour roll — {{ $trimestre->libelle }}</div>
+    <div class="fr">Palmarès — {{ \App\Support\LibelleTrimestre::fr($trimestre) }}</div>
+    <div class="en">Honour roll — {{ \App\Support\LibelleTrimestre::en($trimestre) }}</div>
     <div class="meta">
         Année scolaire {{ $trimestre->anneeScolaire->libelle }}
         @if($classeLabel) · {{ $classeLabel }} @endif
@@ -58,7 +58,7 @@
 
 @include('pdf.partials.signatures', ['school' => $school, 'roles' => [
     ['fr' => 'Le Censeur / Surveillant Général', 'en' => 'Vice-Principal / Discipline Master'],
-    ['fr' => "Le Chef d'Établissement", 'en' => "Principal"],
+    ['fr' => \App\Support\TitreSignataire::fr($school), 'en' => \App\Support\TitreSignataire::en($school, false), 'visa' => true],
 ]])
 
 </body>

@@ -7,6 +7,7 @@ use App\Models\BusVehicule;
 use App\Models\Depense;
 use App\Models\School;
 use App\Support\Pdf\Concerns\RenduDocument;
+use App\Support\TitreSignataire;
 use Illuminate\Support\Collection;
 use Mpdf\Output\Destination;
 
@@ -26,7 +27,7 @@ class BilanVehiculeGenerator
      *   depenses: Collection<int, Depense>, affectations: Collection<int, BusAffectation>,
      * }  $bilan
      * @param  School  $ecole  École affichée en en-tête : les véhicules sont
-     *   partagés entre écoles, donc pas nécessairement celle de `$vehicule`.
+     *                         partagés entre écoles, donc pas nécessairement celle de `$vehicule`.
      */
     public function build(BusVehicule $vehicule, array $bilan, ?string $du, ?string $au, School $ecole): string
     {
@@ -181,7 +182,7 @@ class BilanVehiculeGenerator
             .'<span style="border-top:0.4px solid #000;">Signature</span>'
             .'</td>'
             .'<td class="no-border" style="width:25%;text-align:center;font-size:2.8mm;">'
-            .'<b>Le Chef d\'Établissement</b><br><span style="color:'.self::ACCENT.';">The Principal</span><br><br><br><br>'
+            .'<b>'.$this->e(TitreSignataire::fr($ecole)).'</b><br><span style="color:'.self::ACCENT.';">'.$this->e(TitreSignataire::en($ecole)).'</span><br><br><br><br>'
             .'<span style="border-top:0.4px solid #000;">Signature et cachet</span>'
             .'</td></tr></table>';
     }

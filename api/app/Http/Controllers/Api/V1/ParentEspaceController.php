@@ -100,6 +100,16 @@ class ParentEspaceController extends Controller
     private const CHAMPS_TUTEUR = ['telephone', 'email', 'profession', 'lieu_service', 'adresse'];
 
     /**
+     * Séquences « intermédiaires » d'un trimestre, par `Sequence::ordre` : la
+     * première séquence seulement. Ce sont celles qu'aucun bulletin ne
+     * sanctionne — la dernière séquence du trimestre débouche sur le conseil
+     * de classe, dont le bulletin officiel donne déjà moyenne et rang
+     * ({@see bulletin()}) ; les dédoubler ici en avant-première du conseil
+     * n'aurait pas de sens.
+     */
+    private const ORDRES_SEQUENCES_INTERMEDIAIRES = [1];
+
+    /**
      * Vue d'ensemble des informations manquantes sur le compte connecté :
      * la fiche tuteur du parent lui-même, et chacun de ses enfants. Sert à
      * déclencher l'alerte "informations manquantes" à l'ouverture du portail
@@ -497,8 +507,10 @@ class ParentEspaceController extends Controller
     /**
      * Notes de séquence de l'enfant (point 23) : par matière (ou compétence
      * au primaire), chacune accompagnée d'une tendance par rapport à la
-     * séquence précédente — jamais de rang, de moyenne de classe, ni de
-     * moyenne/note trimestrielle, qui resteraient réservés au personnel et au
+     * séquence précédente. Seules les séquences intermédiaires
+     * ({@see self::ORDRES_SEQUENCES_INTERMEDIAIRES}) portent en plus la
+     * moyenne générale de l'enfant et son rang dans la classe : la moyenne et
+     * le rang du TRIMESTRE restent, eux, réservés au personnel et au
      * bulletin officiel (cf. {@see NoteEleveController}, dont ce point de
      * terminaison est une version allégée). Les résultats trimestriels
      * (bulletin) restent soumis à l'activation par l'admin
@@ -536,12 +548,73 @@ class ParentEspaceController extends Controller
             ? $this->notesParMatiereSansClassement($eleve, $trimestre, $sequences, $courante, $precedente)
             : $this->notesParCompetenceSansClassement($eleve, $trimestre, $sequences, $courante, $precedente);
 
+        $classements = $this->classementsSequencesIntermediaires($eleve, $sequences, $school->estSecondaire());
+
         return ApiResponse::success([
             'eleve' => ['id' => $eleve->id, 'nom_complet' => $eleve->nom_complet],
             'trimestre' => ['id' => $trimestre->id, 'libelle' => $trimestre->libelle],
-            'sequences' => $sequences->map(fn ($s) => ['id' => $s->id, 'libelle' => $s->libelle])->values(),
+            'sequences' => $sequences->map(fn ($s) => [
+                'id' => $s->id,
+                'libelle' => $s->libelle,
+                'intermediaire' => array_key_exists($s->id, $classements),
+                'moyenne' => $classements[$s->id]['moyenne'] ?? null,
+                'rang' => $classements[$s->id]['rang'] ?? null,
+                'effectif_classe' => $classements[$s->id]['effectif_classe'] ?? null,
+            ])->values(),
             ...$donnees,
         ]);
+    }
+
+    /**
+     * Moyenne générale de l'enfant et son rang dans la classe, séquence par
+     * séquence, pour les seules séquences intermédiaires
+     * ({@see self::ORDRES_SEQUENCES_INTERMEDIAIRES}).
+     *
+     * Le rang est celui du classement de la séquence
+     * ({@see MoyenneService::classementSequence()}, classement sportif), et
+     * `effectif_classe` compte les élèves effectivement classés — ceux qui
+     * ont au moins une note sur la séquence : la saisie reste ouverte, un
+     * « 5e/42 » qui ignorerait les non-notés serait faux.
+     *
+     * @return array<int, array{moyenne: float, rang: ?int, effectif_classe: ?int}>
+     */
+    private function classementsSequencesIntermediaires(Eleve $eleve, Collection $sequences, bool $secondaire): array
+    {
+        $classements = [];
+
+        foreach ($sequences as $sequence) {
+            if (! in_array($sequence->ordre, self::ORDRES_SEQUENCES_INTERMEDIAIRES, true)) {
+                continue;
+            }
+
+            $moyenne = $secondaire
+                ? $this->moyennes->moyenneSequenceEleve($eleve, $sequence)
+                : $this->moyennesPrimaire->moyenneSequenceEleve($eleve, $sequence);
+
+            // Maternelle en appréciations, ou séquence pas encore notée :
+            // aucune moyenne, donc rien à montrer pour cette séquence.
+            if ($moyenne === null) {
+                continue;
+            }
+
+            $classement = $secondaire
+                ? $this->moyennes->classementSequence($eleve->classe, $sequence)
+                : $this->moyennesPrimaire->classementSequence($eleve->classe, $sequence);
+
+            // L'élève peut avoir une moyenne sans figurer au classement : ce
+            // dernier ne retient que les inscrits de l'année active
+            // (`Eleve::inscritAnneeActive()`), comme le classement du
+            // bulletin. On montre alors la moyenne seule, sans rang inventé.
+            $ligne = $classement->firstWhere('eleve_id', $eleve->id);
+
+            $classements[$sequence->id] = [
+                'moyenne' => $moyenne,
+                'rang' => $ligne['rang'] ?? null,
+                'effectif_classe' => $ligne === null ? null : $classement->whereNotNull('moyenne')->count(),
+            ];
+        }
+
+        return $classements;
     }
 
     /**

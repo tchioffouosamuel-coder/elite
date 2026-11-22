@@ -3,6 +3,7 @@ import { useParams, Link, useNavigate } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
+import type { TFunction } from 'i18next'
 import { JOURS } from '@/features/emploiDuTemps/api'
 import {
   ArrowLeft,
@@ -995,7 +996,12 @@ const TENDANCE_TONE: Record<NonNullable<TendanceNote>, 'green' | 'neutral' | 're
   baisse: 'red',
 }
 
-/** Notes de séquence de l'enfant (point 23) : tendance par matière et globale, jamais de rang ni de moyenne de classe. */
+/**
+ * Notes de séquence de l'enfant (point 23) : tendance par matière et globale,
+ * plus la moyenne et le rang de classe des séquences intermédiaires (la 1re du
+ * trimestre, marquée `intermediaire` par l'API). Jamais de moyenne ni de rang
+ * TRIMESTRIELS : ceux-là restent au bulletin officiel.
+ */
 function NotesCard({ eleveId }: { eleveId: number }) {
   const { t } = useTranslation()
   const { data, isLoading, error } = useQuery({
@@ -1004,6 +1010,9 @@ function NotesCard({ eleveId }: { eleveId: number }) {
   })
 
   const lignes = data?.matieres ?? data?.competences ?? []
+  // L'API ne marque `intermediaire` que les séquences sans bulletin, et ne
+  // renseigne leur moyenne qu'une fois au moins une note saisie.
+  const sequencesIntermediaires = (data?.sequences ?? []).filter((s) => s.intermediaire && s.moyenne !== null)
 
   return (
     <Card>
@@ -1030,6 +1039,31 @@ function NotesCard({ eleveId }: { eleveId: number }) {
             <div className="flex items-center justify-between rounded-lg bg-navy-50 px-3 py-2">
               <span className="text-sm font-semibold text-navy-700">{t('parentNotes.tendance_generale_label')}</span>
               <TendanceBadge tendance={data.tendance_generale} />
+            </div>
+          )}
+
+          {sequencesIntermediaires.length > 0 && (
+            <div className="flex flex-col gap-2 rounded-lg bg-navy-50 px-3 py-2">
+              <span className="text-xs font-semibold uppercase tracking-wide text-navy-500">
+                {t('parentNotes.sequences_intermediaires_label')}
+              </span>
+              <div className="flex flex-wrap gap-2">
+                {sequencesIntermediaires.map((s) => (
+                  <div key={s.id} className="flex min-w-[9rem] flex-1 flex-col gap-0.5 rounded-md bg-white px-3 py-2">
+                    <span className="text-xs font-medium text-navy-500">{s.libelle}</span>
+                    <span className="text-base font-bold text-navy-800">
+                      {s.moyenne?.toFixed(2)}
+                      <span className="ml-0.5 text-xs font-normal text-navy-400">/20</span>
+                    </span>
+                    {s.rang !== null && s.effectif_classe !== null && (
+                      <span className="text-xs text-navy-500">
+                        {t('parentNotes.rang_label')} :{' '}
+                        <span className="font-semibold text-navy-700">{rangLabel(t, s.rang, s.effectif_classe)}</span>
+                      </span>
+                    )}
+                  </div>
+                ))}
+              </div>
             </div>
           )}
 
@@ -1076,6 +1110,16 @@ function NotesCard({ eleveId }: { eleveId: number }) {
       )}
     </Card>
   )
+}
+
+/**
+ * « 1er/42 », « 5e/42 » — `effectif` ne compte que les élèves notés sur la
+ * séquence, la saisie pouvant être encore ouverte.
+ */
+function rangLabel(t: TFunction, rang: number, effectif: number): string {
+  return rang === 1
+    ? t('parentNotes.rang_premier', { effectif })
+    : t('parentNotes.rang_valeur', { rang, effectif })
 }
 
 function TendanceBadge({ tendance }: { tendance: TendanceNote }) {

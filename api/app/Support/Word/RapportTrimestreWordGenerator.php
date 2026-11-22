@@ -5,6 +5,8 @@ namespace App\Support\Word;
 use App\Models\EquipementMobilier;
 use App\Models\School;
 use App\Services\VisaComposeService;
+use App\Support\LibelleTrimestre;
+use App\Support\TitreSignataire;
 use PhpOffice\PhpWord\Element\Section;
 use PhpOffice\PhpWord\IOFactory;
 use PhpOffice\PhpWord\PhpWord;
@@ -102,7 +104,7 @@ class RapportTrimestreWordGenerator
         $table->addRow();
         $cellule = $table->addCell(null, ['valign' => 'center']);
 
-        $cellule->addText('RAPPORT DE FIN DE '.mb_strtoupper((string) $trimestre->libelle), ['bold' => true, 'size' => 15], ['alignment' => Jc::CENTER, 'spaceAfter' => 120]);
+        $cellule->addText('RAPPORT DE FIN DE '.mb_strtoupper(LibelleTrimestre::fr($trimestre)), ['bold' => true, 'size' => 15], ['alignment' => Jc::CENTER, 'spaceAfter' => 120]);
         $cellule->addText('DE '.mb_strtoupper((string) $school->name), ['bold' => true, 'size' => 13], ['alignment' => Jc::CENTER, 'spaceAfter' => 120]);
         $cellule->addText('ANNÉE SCOLAIRE '.($trimestre->anneeScolaire->libelle ?? ''), ['bold' => true, 'size' => 14], ['alignment' => Jc::CENTER, 'spaceAfter' => 0]);
 
@@ -248,7 +250,7 @@ class RapportTrimestreWordGenerator
         $this->titreRomain($section, 'V. PERSONNEL');
 
         $this->titreSous($section, "a. Tableau d'assiduité des enseignants");
-        $this->noteManuelle($section, "Non suivi par le système (pas de pointage journalier du personnel) : à compléter manuellement.");
+        $this->noteManuelle($section, 'Non suivi par le système (pas de pointage journalier du personnel) : à compléter manuellement.');
 
         $this->titreSous($section, 'b. Observations');
         $section->addText($d['textes']['observations_personnel'] ?? '……………………………………', ['size' => 10], ['spaceAfter' => 120]);
@@ -277,7 +279,7 @@ class RapportTrimestreWordGenerator
         $ligne->addText('Fait à '.($ville !== '' ? $ville : '…………').', le '.now()->format('d/m/Y'));
 
         $titre = $section->addTextRun(['alignment' => Jc::END, 'spaceAfter' => 0]);
-        $titre->addText('Le/La Chef d\'établissement', ['bold' => true]);
+        $titre->addText(TitreSignataire::fr($school), ['bold' => true]);
 
         $visa = (new VisaComposeService)->chemin($school);
         if ($visa !== null) {

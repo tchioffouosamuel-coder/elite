@@ -76,16 +76,36 @@ export async function importerDocuments(champs: {
   return data.data
 }
 
-/** Ciblage plus fin d'un document déjà déposé — pas de remplacement de fichier. */
-export async function modifierCiblageDocument(
+/**
+ * Modification d'un document déjà déposé : titre, description et ciblage
+ * (écoles, classes, destinataires) — pas de remplacement de fichier.
+ */
+export async function modifierDocument(
   id: number,
   champs: {
+    titre?: string
+    description?: string | null
     school_ids?: number[]
     classe_ids?: number[]
     cibles?: CibleBibliotheque[] | null
   },
 ): Promise<DocumentBibliotheque> {
   const { data } = await http.put<ApiResponse<DocumentBibliotheque>>(`/bibliotheque/${id}`, champs)
+  return data.data
+}
+
+/**
+ * Remplace le fichier d'un document sans toucher à son titre ni à son
+ * ciblage. Route séparée de la modification : PHP ne lit pas de corps
+ * multipart sur un PUT, d'où ce POST dédié.
+ */
+export async function remplacerFichierDocument(id: number, fichier: File): Promise<DocumentBibliotheque> {
+  const formulaire = new FormData()
+  formulaire.append('fichier', fichier)
+
+  const { data } = await http.post<ApiResponse<DocumentBibliotheque>>(`/bibliotheque/${id}/fichier`, formulaire, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  })
   return data.data
 }
 

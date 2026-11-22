@@ -656,7 +656,7 @@ function GrilleAppreciations({
                     const choisi = valeurs[cleCellule] ?? ''
 
                     return (
-                      <td key={sequence.id} className="border-l border-navy-50 px-2 py-1.5">
+                      <td key={sequence.id} data-cellule={cleCellule} className="border-l border-navy-50 px-2 py-1.5">
                         <div className="flex items-center justify-center gap-1">
                           {grille.appreciations.map((appreciation) => {
                             const actif = choisi === String(appreciation.id)
@@ -666,6 +666,9 @@ function GrilleAppreciations({
                                 key={appreciation.id}
                                 type="button"
                                 title={appreciation.label_fr}
+                                // Bouton bascule : son état coché doit s'entendre
+                                // au lecteur d'écran, le fond coloré ne le dit pas.
+                                aria-pressed={actif}
                                 // Recliquer le niveau déjà coché l'efface : c'est
                                 // le seul moyen de revenir à « non évalué ».
                                 disabled={!peutModifier(sequence)}

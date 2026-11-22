@@ -5,6 +5,8 @@ namespace App\Support\Pdf;
 use App\Models\Classe;
 use App\Models\Eleve;
 use App\Models\School;
+use App\Services\VisaComposeService;
+use App\Support\TitreSignataire;
 use FPDF;
 use Illuminate\Support\Facades\Storage;
 
@@ -166,7 +168,7 @@ class CarteScolaireGenerator extends FPDF
 
         // Cachet et signature composés en une seule image (la signature
         // traverse le cachet, comme sur un tampon physique) : cf. VisaComposeService.
-        $visa = $this->school !== null ? (new \App\Services\VisaComposeService)->chemin($this->school) : null;
+        $visa = $this->school !== null ? (new VisaComposeService)->chemin($this->school) : null;
         if ($visa !== null) {
             $largeur = 19.0;
             $this->Image($visa, $x + (self::CARD_W - $largeur) / 2, $y + 39, $largeur, 0);
@@ -177,7 +179,7 @@ class CarteScolaireGenerator extends FPDF
         $this->SetTextColor(136, 136, 136);
         $this->SetFont('Montserrat', 'I', 5);
         $this->SetXY($x + 2, $y + self::CARD_H - 14);
-        $this->Cell(self::CARD_W - 4, 3, $this->txt("Le Chef d'établissement"), 0, 0, 'C');
+        $this->Cell(self::CARD_W - 4, 3, $this->txt(TitreSignataire::fr($this->school)), 0, 0, 'C');
 
         $this->SetFont('Montserrat', '', 4.8);
         $this->SetXY($x + 2, $y + self::CARD_H - 9);

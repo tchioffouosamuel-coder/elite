@@ -37,9 +37,9 @@ export function ResultatsTab({ classeId, ecoleType }: { classeId: number; ecoleT
   const [remplissageOuvert, setRemplissageOuvert] = useState(false)
   const [importOuvert, setImportOuvert] = useState(false)
 
-  // La maternelle évalue par appréciation : elle n'a ni note chiffrée ni
-  // moyenne, donc pas de synthèse à produire (l'API la refuse aussi).
-  const syntheseDisponible = !estMaternelle(ecoleType)
+  // La maternelle a la même synthèse, mais ses cases portent un niveau
+  // d'appréciation (3, 2, 1) et non une note : ni moyenne, ni rang.
+  const maternelle = estMaternelle(ecoleType)
 
   const { data: remplissage, isLoading: loadingRemplissage } = useQuery({
     queryKey: ['remplissage', classeId],
@@ -160,34 +160,35 @@ export function ResultatsTab({ classeId, ecoleType }: { classeId: number; ecoleT
         )}
       </Card>
 
-      {syntheseDisponible && (
-        <Card>
-          <h2 className="mb-2 font-display text-base font-bold tracking-tight text-navy-800">{t('resultats.synthese')}</h2>
-          <p className="mb-4 max-w-3xl text-sm text-navy-500">{t('resultats.synthese_description')}</p>
-          <div className="flex flex-wrap gap-2">
-            <Button variant="secondary" size="sm" onClick={() => void ouvrirSyntheseTrimestrielle(classeId)}>
-              <FileDown className="h-3.5 w-3.5" />
-              {t('resultats.synthese_pdf')}
+      <Card>
+        <h2 className="mb-2 font-display text-base font-bold tracking-tight text-navy-800">{t('resultats.synthese')}</h2>
+        <p className="mb-4 max-w-3xl text-sm text-navy-500">
+          {t(maternelle ? 'resultats.synthese_description_maternelle' : 'resultats.synthese_description')}
+        </p>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="secondary" size="sm" onClick={() => void ouvrirSyntheseTrimestrielle(classeId)}>
+            <FileDown className="h-3.5 w-3.5" />
+            {t('resultats.synthese_pdf')}
+          </Button>
+          <Button variant="secondary" size="sm" onClick={() => void telechargerSyntheseTrimestrielle(classeId)}>
+            <FileSpreadsheet className="h-3.5 w-3.5" />
+            {t('resultats.synthese_excel')}
+          </Button>
+          {can('notes.corriger') && (
+            <Button size="sm" onClick={() => setImportOuvert(true)}>
+              <Upload className="h-3.5 w-3.5" />
+              {t('resultats.synthese_import')}
             </Button>
-            <Button variant="secondary" size="sm" onClick={() => void telechargerSyntheseTrimestrielle(classeId)}>
-              <FileSpreadsheet className="h-3.5 w-3.5" />
-              {t('resultats.synthese_excel')}
-            </Button>
-            {can('notes.corriger') && (
-              <Button size="sm" onClick={() => setImportOuvert(true)}>
-                <Upload className="h-3.5 w-3.5" />
-                {t('resultats.synthese_import')}
-              </Button>
-            )}
-          </div>
-        </Card>
-      )}
+          )}
+        </div>
+      </Card>
 
       {importOuvert && (
         <ImportModal
           title={t('resultats.synthese_import_title')}
           url={`/classes/${classeId}/synthese-trimestrielle/import`}
           columns={['N°', 'Matricule', 'Nom complet']}
+          note={maternelle ? t('resultats.synthese_import_note_maternelle') : undefined}
           onClose={() => setImportOuvert(false)}
           onImported={() => {
             void queryClient.invalidateQueries({ queryKey: ['classement', classeId] })

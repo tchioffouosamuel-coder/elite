@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
+use App\Exports\SanctionModeleExport;
 use App\Helpers\ApiResponse;
 use App\Http\Controllers\Api\V1\Concerns\ExigeLePerimetre;
 use App\Http\Controllers\Api\V1\Concerns\RestreintParTypeEcole;
@@ -14,11 +15,15 @@ use App\Models\Eleve;
 use App\Models\Sanction;
 use App\Models\School;
 use App\Models\Trimestre;
+use App\Services\DisciplineService;
 use App\Support\Pdf\MpdfFactory;
 use App\Support\Tenant;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
+use Maatwebsite\Excel\Facades\Excel;
+use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -30,6 +35,8 @@ use Symfony\Component\HttpFoundation\Response;
 class SanctionController extends Controller
 {
     use ExigeLePerimetre, RestreintParTypeEcole;
+
+    public function __construct(private readonly DisciplineService $discipline) {}
 
     public function index(Request $request): JsonResponse
     {
@@ -217,6 +224,72 @@ class SanctionController extends Controller
             'classe' => $classe,
             'sanctions' => $sanctions,
         ], 'pv-conseil-discipline.pdf', school: $school);
+    }
+
+    /**
+     * Modèle de saisie groupée : une feuille de calcul par classe, les élèves
+     * déjà listés, suivie d'une feuille d'aide — rempli hors ligne (le
+     * surveillant général tient souvent son registre sur papier) puis renvoyé
+     * d'un bloc via {@see import()}.
+     */
+    public function modele(Request $request): BinaryFileResponse
+    {
+        $classes = $this->classesSanctionnables($request);
+
+        return Excel::download(
+            new SanctionModeleExport($classes, fn (Classe $classe) => $this->discipline->lignesModele($classe)),
+            'modele-sanctions-'.now()->toDateString().'.xlsx',
+        );
+    }
+
+    /**
+     * Renvoi du classeur rempli. Les sanctions arrivent « en attente » : le
+     * conseil de discipline garde la main, un fichier ne confirme rien.
+     */
+    public function import(Request $request): JsonResponse
+    {
+        $request->validate([
+            'file' => ['required', 'file', 'mimes:xlsx,xls', 'max:20480'],
+            'trimestre_id' => ['required', 'integer'],
+        ]);
+
+        // Comme pour le PV : le trimestre désigne à lui seul l'école visée,
+        // même en mode agrégé.
+        $trimestre = Trimestre::whereHas(
+            'anneeScolaire',
+            fn ($q) => $q->whereIn('school_id', Tenant::schoolIds())
+        )->with('anneeScolaire')->findOrFail($request->integer('trimestre_id'));
+
+        $classes = $this->discipline
+            ->classesPourModele($trimestre->anneeScolaire->school_id, $request->user())
+            ->keyBy('id');
+
+        abort_if($classes->isEmpty(), 422, $this->messageRefus());
+
+        $result = $this->discipline->importerSanctionsDepuisExcel(
+            $classes, $trimestre, $request->file('file'), $request->user(),
+        );
+
+        return ApiResponse::success($result, "{$result['imported']} sanction(s) importée(s).");
+    }
+
+    /**
+     * Classes du secondaire que l'utilisateur peut sanctionner, réduites à
+     * celle filtrée à l'écran le cas échéant.
+     *
+     * @return Collection<int, Classe>
+     */
+    private function classesSanctionnables(Request $request): Collection
+    {
+        $classes = $this->discipline->classesPourModele(
+            Tenant::schoolIds(),
+            $request->user(),
+            $request->integer('classe_id') ?: null,
+        );
+
+        abort_if($classes->isEmpty(), 404, $this->messageRefus());
+
+        return $classes;
     }
 
     protected function messageRefus(): string

@@ -7,6 +7,7 @@ use App\Models\Classe;
 use App\Models\ClasseMatiere;
 use App\Models\Eleve;
 use App\Models\Note;
+use App\Models\School;
 use App\Models\Sequence;
 use App\Models\Setting;
 use App\Models\Trimestre;
@@ -37,28 +38,50 @@ class MoyenneService extends BaseService
             return null; // aucune note saisie : matière exclue pour cet élève (pas de 0 imposé)
         }
 
-        $emptyCancel = Setting::get($eleve->school_id, 'empty_cancel', 'cancel') === 'cancel';
-
-        if ($emptyCancel) {
+        if (self::ignoreSequencesVides($eleve->school_id)) {
             return round((float) $notes->avg(), 2);
         }
 
-        // Mode "zéro" : une séquence sans note compte pour 0, mais seulement
-        // si l'élève a bien été évalué sur cette séquence (une note dans au
-        // moins une matière) — sinon un élève arrivé en cours d'année (qui
-        // n'a jamais eu cours sur les séquences précédentes) se verrait
-        // imposer des zéros sur des séquences où il n'était pas encore
-        // inscrit, au lieu d'être simplement noté sur ce qu'il a réellement
-        // passé.
         $sequencesEvaluees = Note::where('eleve_id', $eleve->id)
             ->whereIn('sequence_id', $sequenceIds)
             ->whereNotNull('valeur')
             ->distinct('sequence_id')
             ->count('sequence_id');
 
-        $numSequences = max($sequencesEvaluees, $notes->count(), 1);
+        return self::moyenneSurSequencesEvaluees($notes->map(fn ($v) => (float) $v)->all(), $sequencesEvaluees);
+    }
 
-        return round($notes->sum(fn ($v) => (float) $v) / $numSequences, 2);
+    /**
+     * Le réglage `empty_cancel` de l'établissement : « cancel » (défaut) ne
+     * compte que les séquences réellement notées, « zero » fait compter pour
+     * 0 une séquence laissée vide.
+     */
+    public static function ignoreSequencesVides(int $schoolId): bool
+    {
+        return Setting::get($schoolId, 'empty_cancel', 'cancel') === 'cancel';
+    }
+
+    /**
+     * Mode « zéro » : une séquence sans note compte pour 0, mais seulement si
+     * l'élève a bien été évalué sur cette séquence (une note dans au moins
+     * une matière, d'où `$sequencesEvaluees`) — sinon un élève arrivé en
+     * cours d'année, qui n'a jamais eu cours sur les séquences précédentes,
+     * se verrait imposer des zéros sur des séquences où il n'était pas encore
+     * inscrit, au lieu d'être simplement noté sur ce qu'il a réellement passé.
+     *
+     * Partagé avec {@see MoyennePrimaireService::noteCompetenceEleve()} et
+     * avec les classements calculés en lot, pour que le réglage donne le même
+     * chiffre quel que soit le chemin qui y mène.
+     *
+     * @param  list<float>  $valeurs  notes de la matière, ou totaux de séquence de la compétence
+     */
+    public static function moyenneSurSequencesEvaluees(array $valeurs, int $sequencesEvaluees): ?float
+    {
+        if ($valeurs === []) {
+            return null;
+        }
+
+        return round(array_sum($valeurs) / max($sequencesEvaluees, count($valeurs), 1), 2);
     }
 
     /**
@@ -123,6 +146,25 @@ class MoyenneService extends BaseService
     }
 
     /**
+     * Classement de la classe sur une seule séquence, à partir de
+     * {@see moyenneSequenceEleve()} — même classement sportif que
+     * {@see classementGeneral()}, mais borné à la séquence : sert au rang de
+     * séquence intermédiaire montré au parent (`ParentEspaceController::notes()`),
+     * là où le rang du trimestre reste celui du bulletin officiel.
+     *
+     * @return Collection<int, array{eleve_id: int, moyenne: ?float, rang: ?int}>
+     */
+    public function classementSequence(Classe $classe, Sequence $sequence): Collection
+    {
+        $rows = $classe->eleves()->where('statut', 'actif')->inscritAnneeActive()->get()->map(fn (Eleve $eleve) => [
+            'eleve_id' => $eleve->id,
+            'moyenne' => $this->moyenneSequenceEleve($eleve, $sequence),
+        ]);
+
+        return $this->attribuerRangs($rows);
+    }
+
+    /**
      * Classement général de la classe pour le trimestre, trié par moyenne
      * décroissante avec rangs ex-aequo (classement sportif).
      *
@@ -135,6 +177,160 @@ class MoyenneService extends BaseService
         });
 
         return $this->attribuerRangs($rows);
+    }
+
+    /**
+     * Moyennes de matière de TOUTE l'école sur le trimestre, calculées en
+     * lot : trois requêtes pour l'établissement entier, là où un appel par
+     * élève et par matière rendrait les documents de conseil de classe
+     * injouables sur un gros effectif.
+     *
+     * Le calcul lui-même reste celui du bulletin — même règle de séquence
+     * vide ({@see moyenneSurSequencesEvaluees()}), même exemption d'une
+     * matière sans la moindre note — et des tests le vérifient élève par
+     * élève face à {@see moyenneMatiereEleve()}.
+     *
+     * @return array{0: Collection<int, Eleve>, 1: Collection<int, array{eleve_id:int, classe_id:int, classe_matiere_id:int, matiere_id:int, coefficient:float, moyenne:float}>}
+     *                                                                                                                                                                           les élèves classables de l'école, et une ligne par matière notée
+     */
+    private function moyennesMatieresEcole(School $school, Trimestre $trimestre): array
+    {
+        $sequenceIds = $trimestre->sequencesRetenues()->pluck('id');
+        $classeIds = Classe::where('school_id', $school->id)->pluck('id');
+
+        $affectations = ClasseMatiere::whereIn('classe_id', $classeIds)->where('statut', 'actif')
+            ->get(['id', 'classe_id', 'matiere_id', 'coefficient'])
+            ->groupBy('classe_id');
+
+        // Les notes se repèrent par leur affectation, pas par l'élève : la
+        // liste des `classe_matiere_id` tient en quelques dizaines d'entrées
+        // quand celle des élèves en compte des milliers.
+        $notes = Note::whereIn('classe_matiere_id', $affectations->collapse()->pluck('id'))
+            ->whereIn('sequence_id', $sequenceIds)
+            ->whereNotNull('valeur')
+            ->get(['eleve_id', 'classe_matiere_id', 'sequence_id', 'valeur'])
+            ->groupBy('eleve_id');
+
+        $ignoreVides = self::ignoreSequencesVides($school->id);
+
+        $eleves = Eleve::whereIn('classe_id', $classeIds)->where('statut', 'actif')->inscritAnneeActive()
+            ->get(['id', 'classe_id']);
+
+        $lignes = collect();
+
+        foreach ($eleves as $eleve) {
+            $notesEleve = $notes->get($eleve->id) ?? collect();
+            $sequencesEvaluees = $notesEleve->pluck('sequence_id')->unique()->count();
+            $parMatiere = $notesEleve->groupBy('classe_matiere_id');
+
+            foreach ($affectations->get($eleve->classe_id) ?? collect() as $classeMatiere) {
+                $valeurs = ($parMatiere->get($classeMatiere->id) ?? collect())
+                    ->map(fn (Note $note) => (float) $note->valeur)->all();
+
+                // Matière sans la moindre note : exemptée, comme dans
+                // moyenneGeneraleEleve() — ni moyenne, ni rang, ni coefficient.
+                if ($valeurs === []) {
+                    continue;
+                }
+
+                $lignes->push([
+                    'eleve_id' => (int) $eleve->id,
+                    'classe_id' => (int) $eleve->classe_id,
+                    'classe_matiere_id' => (int) $classeMatiere->id,
+                    'matiere_id' => (int) $classeMatiere->matiere_id,
+                    'coefficient' => (float) $classeMatiere->coefficient,
+                    'moyenne' => $ignoreVides
+                        ? round(array_sum($valeurs) / count($valeurs), 2)
+                        : (float) self::moyenneSurSequencesEvaluees($valeurs, $sequencesEvaluees),
+                ]);
+            }
+        }
+
+        return [$eleves, $lignes];
+    }
+
+    /**
+     * Classement de TOUTE l'école sur le trimestre, tous niveaux confondus —
+     * le « rang dans l'école » de la synthèse trimestrielle, à côté du rang
+     * de classe.
+     *
+     * @return Collection<int, array{eleve_id: int, moyenne: ?float, rang: ?int}>
+     */
+    public function classementEcole(School $school, Trimestre $trimestre): Collection
+    {
+        [$eleves, $lignes] = $this->moyennesMatieresEcole($school, $trimestre);
+        $parEleve = $lignes->groupBy('eleve_id');
+
+        $rows = $eleves->map(function (Eleve $eleve) use ($parEleve) {
+            $matieres = $parEleve->get($eleve->id) ?? collect();
+            $totalCoef = (float) $matieres->sum('coefficient');
+
+            return [
+                'eleve_id' => (int) $eleve->id,
+                'moyenne' => $totalCoef > 0
+                    ? round($matieres->sum(fn (array $ligne) => $ligne['moyenne'] * $ligne['coefficient']) / $totalCoef, 2)
+                    : null,
+            ];
+        });
+
+        return $this->attribuerRangs($rows);
+    }
+
+    /**
+     * Rang de chaque élève MATIÈRE PAR MATIÈRE : dans sa classe, et dans
+     * l'école — c'est-à-dire parmi tous les élèves de l'établissement qui
+     * suivent la même matière du référentiel, quelle que soit leur classe.
+     * Les deux 6e comparent ainsi leurs maths entre elles ; une matière
+     * enseignée dans une seule classe voit son rang d'école se confondre
+     * avec son rang de classe, ce qui est la vérité du classement.
+     *
+     * Le rang de classe est celui du bulletin ({@see classementMatiere()}) :
+     * même périmètre d'élèves, même moyenne, même classement sportif — seul
+     * le chemin de calcul diffère, en lot.
+     *
+     * @return array<int, array<int, array{classe: ?int, ecole: ?int}>> indexé par classe_matiere_id, puis par eleve_id
+     */
+    public function rangsParUnite(Classe $classe, Trimestre $trimestre): array
+    {
+        if (! $classe->school) {
+            return [];
+        }
+
+        [, $lignes] = $this->moyennesMatieresEcole($classe->school, $trimestre);
+
+        return $this->rangsParUniteDepuisLignes($lignes, (int) $classe->id, 'matiere_id', 'classe_matiere_id');
+    }
+
+    /**
+     * Ossature commune aux deux cycles : pour chaque unité de la classe
+     * visée, le classement de ses élèves, puis celui de tous les élèves de
+     * l'école qui suivent la même unité du référentiel.
+     *
+     * @param  Collection<int, array<string, mixed>>  $lignes  une ligne par (élève, unité notée), avec une clé `moyenne`
+     * @param  string  $cleReferentiel  `matiere_id` ou `competence_id` : ce qui identifie l'unité d'une classe à l'autre
+     * @param  string  $cleAffectation  `classe_matiere_id` ou `classe_competence_id` : ce qui l'identifie dans CETTE classe
+     * @return array<int, array<int, array{classe: ?int, ecole: ?int}>>
+     */
+    public function rangsParUniteDepuisLignes(Collection $lignes, int $classeId, string $cleReferentiel, string $cleAffectation): array
+    {
+        $parReferentiel = $lignes->groupBy($cleReferentiel);
+        $rangs = [];
+
+        foreach ($lignes->where('classe_id', $classeId)->groupBy($cleAffectation) as $affectationId => $lignesClasse) {
+            $referentiel = $lignesClasse->first()[$cleReferentiel];
+
+            $rangsEcole = $this->classer($parReferentiel->get($referentiel) ?? collect())->keyBy('eleve_id');
+            $rangsClasse = $this->classer($lignesClasse)->keyBy('eleve_id');
+
+            foreach ($lignesClasse as $ligne) {
+                $rangs[(int) $affectationId][$ligne['eleve_id']] = [
+                    'classe' => $rangsClasse[$ligne['eleve_id']]['rang'] ?? null,
+                    'ecole' => $rangsEcole[$ligne['eleve_id']]['rang'] ?? null,
+                ];
+            }
+        }
+
+        return $rangs;
     }
 
     /**

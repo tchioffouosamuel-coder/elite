@@ -2,9 +2,9 @@
 
 namespace App\Support\Word;
 
+use App\Models\ActiviteRentree;
 use App\Models\Apee;
 use App\Models\AssuranceScolaire;
-use App\Models\ActiviteRentree;
 use App\Models\ConseilEcole;
 use App\Models\EquipementMobilier;
 use App\Models\Personnel;
@@ -12,6 +12,7 @@ use App\Models\School;
 use App\Models\VenteDenree;
 use App\Models\VisiteAutorite;
 use App\Services\VisaComposeService;
+use App\Support\TitreSignataire;
 use Illuminate\Support\Collection;
 use PhpOffice\PhpWord\Element\Section;
 use PhpOffice\PhpWord\IOFactory;
@@ -181,7 +182,7 @@ class RapportRentreeWordGenerator
 
     private function sectionEffectifs(Section $section, array $d): void
     {
-        $this->titreRomain($section, "II. ACTIVITÉS ADMINISTRATIVES");
+        $this->titreRomain($section, 'II. ACTIVITÉS ADMINISTRATIVES');
         $this->titreSous($section, '1- Les élèves');
 
         $lignes = [];
@@ -207,7 +208,7 @@ class RapportRentreeWordGenerator
         $this->tableau($section, ['Classes', 'G', 'F', 'T'], $lignes);
 
         $this->titreTableau($section, 'Tableau N°2', "Evolution des effectifs de l'école pour les 05 dernières années");
-        $this->noteManuelle($section, "Non suivi par le système : à compléter manuellement à partir des rapports des années précédentes.");
+        $this->noteManuelle($section, 'Non suivi par le système : à compléter manuellement à partir des rapports des années précédentes.');
 
         $this->titreTableau($section, 'Tableau N°3', 'Effectifs des élèves non camerounais');
         $this->tableau($section, ['Nationalité', 'G', 'F', 'T'], [
@@ -236,7 +237,7 @@ class RapportRentreeWordGenerator
             ['TOTAL', $m['total']['garcons'], $m['total']['filles'], $m['total']['total']],
         ]);
 
-        $this->titreTableau($section, 'Tableau N°6', "Effectifs des élèves sans acte de naissance");
+        $this->titreTableau($section, 'Tableau N°6', 'Effectifs des élèves sans acte de naissance');
         $lignes = array_map(fn (array $l) => [
             $l['classe']['nom'],
             $l['garcons']['sans_acte_naissance'], $l['filles']['sans_acte_naissance'],
@@ -259,7 +260,7 @@ class RapportRentreeWordGenerator
         $this->tableau($section, ['Cours', 'G', 'F', 'T'], $lignes, 'Aucun redoublant.');
 
         $this->titreTableau($section, 'Tableau N°9', 'Taux de fréquentation');
-        $this->noteManuelle($section, "Non suivi par le système : à compléter manuellement (relevé de présence journalier).");
+        $this->noteManuelle($section, 'Non suivi par le système : à compléter manuellement (relevé de présence journalier).');
     }
 
     private function sectionPersonnel(Section $section, array $d): void
@@ -470,7 +471,7 @@ class RapportRentreeWordGenerator
         $ligne->addText('Fait à '.($ville !== '' ? $ville : '…………').', le '.now()->format('d/m/Y'));
 
         $titre = $section->addTextRun(['alignment' => Jc::END, 'spaceAfter' => 0]);
-        $titre->addText('Le/La Chef d\'établissement', ['bold' => true]);
+        $titre->addText(TitreSignataire::fr($school), ['bold' => true]);
 
         $visa = (new VisaComposeService)->chemin($school);
         if ($visa !== null) {

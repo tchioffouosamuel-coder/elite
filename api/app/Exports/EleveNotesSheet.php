@@ -7,6 +7,7 @@ use App\Models\Eleve;
 use App\Models\Trimestre;
 use App\Services\MoyennePrimaireService;
 use App\Services\MoyenneService;
+use App\Support\LibelleTrimestre;
 use Illuminate\Support\Collection;
 use Maatwebsite\Excel\Concerns\FromArray;
 use Maatwebsite\Excel\Concerns\ShouldAutoSize;
@@ -54,7 +55,7 @@ class EleveNotesSheet implements FromArray, ShouldAutoSize, WithHeadings, WithTi
                     $eleve->matricule,
                     $eleve->nom_complet,
                     $eleve->classe?->nom,
-                    $trimestre->libelle,
+                    LibelleTrimestre::fr($trimestre),
                     $moyenne,
                     $moyenne !== null ? $this->moyenneService->lettreCote($moyenne) : null,
                 ];

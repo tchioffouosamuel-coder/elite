@@ -3,6 +3,7 @@
 namespace App\Support\Pdf;
 
 use App\Models\School;
+use App\Support\LibelleTrimestre;
 use App\Support\Pdf\Concerns\RenduDocument;
 use Mpdf\Output\Destination;
 
@@ -86,13 +87,13 @@ class StatistiquesGenerator
             .'.jauge td{border:none;font-size:1mm;line-height:2.6mm;padding:0}';
     }
 
-    private function titre(School $school, string $fr, string $en, string $trimestre): string
+    private function titre(School $school, string $fr, string $en, array $trimestre): string
     {
         return $this->enTeteEcole($school)
             .'<table class="no-border"><tr><td class="left" style="line-height:1.4;">'
             .'<span class="titre">'.$this->e($fr).'</span><br>'
             .'<span class="titre-en">'.$this->e($en).'</span><br>'
-            .'<span style="font-size:2.8mm;">Période <span style="color:'.self::ACCENT.';">/ Term</span> : <b>'.$this->e($trimestre).'</b></span>'
+            .'<span style="font-size:2.8mm;">Période <span style="color:'.self::ACCENT.';">/ Term</span> : <b>'.$this->e(LibelleTrimestre::fr($trimestre)).'</b> <span style="color:'.self::ACCENT.';">/ '.$this->e(LibelleTrimestre::en($trimestre)).'</span></span>'
             .'</td></tr></table>';
     }
 
@@ -200,7 +201,7 @@ class StatistiquesGenerator
 
     private function pageSynthesePedagogique(array $donnees, School $school): string
     {
-        return $this->titre($school, 'Statistiques pédagogiques', 'Academic statistics', $donnees['trimestre']['libelle'])
+        return $this->titre($school, 'Statistiques pédagogiques', 'Academic statistics', $donnees['trimestre'])
             .'<div class="sous-titre">Consolidé de l\'établissement</div>'
             .$this->tableauCategories($donnees['consolide'])
             .'<div class="sous-titre">Répartition par tranche de moyenne</div>'
@@ -217,7 +218,7 @@ class StatistiquesGenerator
             $school,
             'Statistiques pédagogiques — '.$classe['classe']['nom'],
             'Academic statistics',
-            $donnees['trimestre']['libelle']
+            $donnees['trimestre']
         )
             .$this->tableauCategories($classe['categories'])
             .'<div class="sous-titre">Répartition par tranche de moyenne</div>'
@@ -269,7 +270,7 @@ class StatistiquesGenerator
         $c = $donnees['consolide'];
         $moyenne = $c['effectif'] > 0 ? $c['heures_non_justifiees'] / $c['effectif'] : 0;
 
-        $html = $this->titre($school, 'Statistiques disciplinaires', 'Disciplinary statistics', $donnees['trimestre']['libelle'])
+        $html = $this->titre($school, 'Statistiques disciplinaires', 'Disciplinary statistics', $donnees['trimestre'])
             .'<div class="sous-titre">Consolidé de l\'établissement</div>'
             .'<table><tr>'
             .'<th>Effectif</th><th>Élèves sanctionnés</th><th>Total sanctions</th>'
@@ -317,7 +318,7 @@ class StatistiquesGenerator
             $school,
             'Statistiques disciplinaires — '.$classe['classe']['nom'],
             'Disciplinary statistics',
-            $donnees['trimestre']['libelle']
+            $donnees['trimestre']
         )
             .'<table><tr>'
             .'<th>Effectif</th><th>Élèves sanctionnés</th><th>Total sanctions</th><th>'.$this->libelleAbsences($school).'</th><th>Moyenne / élève</th>'

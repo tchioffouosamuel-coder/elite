@@ -5,7 +5,9 @@ namespace App\Support\Pdf;
 use App\Models\Appreciation;
 use App\Services\VisaComposeService;
 use App\Support\LangueDocument;
+use App\Support\LibelleTrimestre;
 use App\Support\Pdf\Concerns\RenduDocument;
+use App\Support\TitreSignataire;
 use Mpdf\Output\Destination;
 
 /**
@@ -66,7 +68,7 @@ class BulletinPrimaireGenerator
             'margin_top' => 6,
             'margin_bottom' => 6,
         ], $donnees['school']);
-        $mpdf->SetTitle('Bulletins '.$donnees['classe']->nom.' — '.$donnees['trimestre']->libelle);
+        $mpdf->SetTitle('Bulletins '.$donnees['classe']->nom.' — '.LibelleTrimestre::fr($donnees['trimestre']));
 
         $mpdf->WriteHTML($this->html($donnees));
 
@@ -586,7 +588,10 @@ class BulletinPrimaireGenerator
         // seul repère pour une signature manuscrite ; avec eux, elle ferait doublon.
         $ligneSignature = $visa === null ? '<br>_______________' : '';
         $pctReussite = $stats['evalues'] > 0 ? $this->nombre($stats['admis'] / $stats['evalues'] * 100, 1).' %' : '—';
-        $directeur = $this->langues('Le Directeur', 'Head teacher');
+        $directeur = $this->langues(
+            TitreSignataire::fr($donnees['school']),
+            TitreSignataire::en($donnees['school'], false),
+        );
 
         return '<table class="pied-bloc"><tr><td class="th-pied">'.$this->biEmpile('Observations générales', 'General remarks', self::ACCENT).'</td></tr>'
             .'<tr><td class="zone-obs">&nbsp;</td></tr></table>'

@@ -13,7 +13,7 @@
     <div class="fr">Procès-verbal du conseil de discipline</div>
     <div class="en">Disciplinary council minutes</div>
     <div class="meta">
-        {{ $trimestre->libelle }} — Année scolaire {{ $trimestre->anneeScolaire->libelle }}
+        {{ \App\Support\LibelleTrimestre::fr($trimestre) }} — Année scolaire {{ $trimestre->anneeScolaire->libelle }}
         @if($classe) — {{ $classe->nom }} @endif
     </div>
 </div>
@@ -64,7 +64,7 @@
 @include('pdf.partials.signatures', ['school' => $school, 'roles' => [
     ['fr' => 'Le Surveillant Général', 'en' => 'Discipline Master'],
     ['fr' => 'Le Censeur', 'en' => 'Vice Principal'],
-    ['fr' => "Le Chef d'Établissement", 'en' => "Principal"],
+    ['fr' => \App\Support\TitreSignataire::fr($school), 'en' => \App\Support\TitreSignataire::en($school, false), 'visa' => true],
 ]])
 
 </body>

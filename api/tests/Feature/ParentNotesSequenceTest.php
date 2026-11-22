@@ -9,6 +9,7 @@ use App\Models\DossierScolarite;
 use App\Models\Eleve;
 use App\Models\Matiere;
 use App\Models\Note;
+use App\Models\Preinscription;
 use App\Models\School;
 use App\Models\Sequence;
 use App\Models\Setting;
@@ -22,8 +23,10 @@ use Tests\TestCase;
 
 /**
  * Point 23 de la punch-list : notes de séquence de l'enfant, avec tendance
- * ("progression"/"stagnation"/"baisse") par matière et globale, sans jamais
- * exposer de rang ni de moyenne de classe.
+ * ("progression"/"stagnation"/"baisse") par matière et globale, et — sur les
+ * seules séquences intermédiaires (la 1re du trimestre) — la moyenne de
+ * l'enfant et son rang de classe. Jamais de moyenne ni de rang par matière,
+ * ni de moyenne/rang TRIMESTRIELS : ceux-là restent au bulletin officiel.
  */
 class ParentNotesSequenceTest extends TestCase
 {
@@ -187,5 +190,103 @@ class ParentNotesSequenceTest extends TestCase
 
         $this->assertNotTrue($reponse->json('data.bloque'));
         $this->assertNotEmpty($reponse->json('data.matieres'));
+    }
+
+    public function test_la_premiere_sequence_porte_la_moyenne_et_le_rang_mais_pas_la_seconde(): void
+    {
+        $this->preinscrire($this->eleve);
+        Note::create(['eleve_id' => $this->eleve->id, 'classe_matiere_id' => $this->maths->id, 'sequence_id' => $this->sequence1->id, 'valeur' => 14]);
+        Note::create(['eleve_id' => $this->eleve->id, 'classe_matiere_id' => $this->maths->id, 'sequence_id' => $this->sequence2->id, 'valeur' => 18]);
+
+        // Un camarade mieux noté sur la séquence 1 : l'enfant y est 2e.
+        $camarade = $this->preinscrire(Eleve::create([
+            'school_id' => $this->school->id, 'classe_id' => $this->classe->id,
+            'nom_complet' => 'CAMARADE NOTES', 'sexe' => 'F', 'statut' => 'actif',
+        ]));
+        Note::create(['eleve_id' => $camarade->id, 'classe_matiere_id' => $this->maths->id, 'sequence_id' => $this->sequence1->id, 'valeur' => 17]);
+
+        $reponse = $this->actingAs($this->userParent, 'sanctum')
+            ->getJson("/api/v1/parent/enfants/{$this->eleve->id}/notes")
+            ->assertOk();
+
+        $premiere = $reponse->json('data.sequences.0');
+        $this->assertTrue($premiere['intermediaire']);
+        $this->assertEquals(14, $premiere['moyenne']);
+        $this->assertSame(2, $premiere['rang']);
+        $this->assertSame(2, $premiere['effectif_classe']);
+
+        // La 2e séquence clôt le trimestre : son classement reste celui du
+        // bulletin officiel, pas de la vue parent.
+        $seconde = $reponse->json('data.sequences.1');
+        $this->assertFalse($seconde['intermediaire']);
+        $this->assertNull($seconde['moyenne']);
+        $this->assertNull($seconde['rang']);
+
+        // Et toujours rien par matière, ni sur le trimestre.
+        $this->assertArrayNotHasKey('rang', $reponse->json('data.matieres.0'));
+        $this->assertArrayNotHasKey('moyenne_generale', $reponse->json('data'));
+    }
+
+    public function test_le_rang_ne_compte_que_les_eleves_notes_sur_la_sequence(): void
+    {
+        $this->preinscrire($this->eleve);
+        Note::create(['eleve_id' => $this->eleve->id, 'classe_matiere_id' => $this->maths->id, 'sequence_id' => $this->sequence1->id, 'valeur' => 11]);
+
+        // Deux camarades inscrits mais pas encore notés : la saisie est
+        // ouverte, ils ne doivent pas gonfler le « /N » du rang.
+        foreach (['PAS NOTE 1', 'PAS NOTE 2'] as $nom) {
+            $this->preinscrire(Eleve::create([
+                'school_id' => $this->school->id, 'classe_id' => $this->classe->id,
+                'nom_complet' => $nom, 'sexe' => 'M', 'statut' => 'actif',
+            ]));
+        }
+
+        $this->actingAs($this->userParent, 'sanctum')
+            ->getJson("/api/v1/parent/enfants/{$this->eleve->id}/notes")
+            ->assertOk()
+            ->assertJsonPath('data.sequences.0.rang', 1)
+            ->assertJsonPath('data.sequences.0.effectif_classe', 1);
+    }
+
+    public function test_sans_note_la_sequence_intermediaire_ne_porte_ni_moyenne_ni_rang(): void
+    {
+        $this->preinscrire($this->eleve);
+        Note::create(['eleve_id' => $this->eleve->id, 'classe_matiere_id' => $this->maths->id, 'sequence_id' => $this->sequence2->id, 'valeur' => 13]);
+
+        $this->actingAs($this->userParent, 'sanctum')
+            ->getJson("/api/v1/parent/enfants/{$this->eleve->id}/notes")
+            ->assertOk()
+            ->assertJsonPath('data.sequences.0.intermediaire', false)
+            ->assertJsonPath('data.sequences.0.moyenne', null)
+            ->assertJsonPath('data.sequences.0.rang', null);
+    }
+
+    /**
+     * Un élève noté mais pas inscrit sur l'année active sort du classement
+     * (`Eleve::inscritAnneeActive()`, comme pour le bulletin) : sa moyenne
+     * reste affichée, sans rang inventé.
+     */
+    public function test_un_eleve_hors_annee_active_garde_sa_moyenne_sans_rang(): void
+    {
+        Note::create(['eleve_id' => $this->eleve->id, 'classe_matiere_id' => $this->maths->id, 'sequence_id' => $this->sequence1->id, 'valeur' => 12]);
+
+        $this->actingAs($this->userParent, 'sanctum')
+            ->getJson("/api/v1/parent/enfants/{$this->eleve->id}/notes")
+            ->assertOk()
+            ->assertJsonPath('data.sequences.0.intermediaire', true)
+            ->assertJsonPath('data.sequences.0.moyenne', 12)
+            ->assertJsonPath('data.sequences.0.rang', null)
+            ->assertJsonPath('data.sequences.0.effectif_classe', null);
+    }
+
+    private function preinscrire(Eleve $eleve): Eleve
+    {
+        Preinscription::create([
+            'school_id' => $this->school->id, 'annee_scolaire_id' => $this->annee->id,
+            'eleve_id' => $eleve->id, 'type' => 'existant', 'statut' => 'validee',
+            'donnees_eleve' => [], 'donnees_tuteurs' => [],
+        ]);
+
+        return $eleve;
     }
 }

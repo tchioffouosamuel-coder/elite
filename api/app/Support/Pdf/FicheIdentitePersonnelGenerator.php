@@ -6,6 +6,7 @@ use App\Models\Personnel;
 use App\Models\School;
 use App\Services\VisaComposeService;
 use App\Support\Pdf\Concerns\RenduDocument;
+use App\Support\TitreSignataire;
 use Illuminate\Support\Carbon;
 use Mpdf\Output\Destination;
 
@@ -203,7 +204,7 @@ class FicheIdentitePersonnelGenerator
             .'Fait à '.$this->e($ville !== '' ? $ville : '…………').', le '.date('d/m/Y')
             .'</td>'
             .'<td class="no-border" style="width:50%;text-align:center;font-size:2.8mm;">'
-            .'<b>Le Chef d\'Établissement</b><br><span style="color:'.self::ACCENT.';">The Principal</span>'
+            .'<b>'.$this->e(TitreSignataire::fr($school)).'</b><br><span style="color:'.self::ACCENT.';">'.$this->e(TitreSignataire::en($school)).'</span>'
             .$this->visa($school)
             .'<span style="border-top:0.4px solid #000;padding-top:1mm;">Signature et cachet</span>'
             .'</td></tr></table>';

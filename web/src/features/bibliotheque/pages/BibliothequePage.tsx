@@ -7,7 +7,8 @@ import {
   fetchBibliotheque,
   uploaderDocument,
   importerDocuments,
-  modifierCiblageDocument,
+  modifierDocument,
+  remplacerFichierDocument,
   supprimerDocument,
   type CibleBibliotheque,
   type DocumentBibliotheque,
@@ -390,11 +391,12 @@ function ImportMassifModal({ onClose, onCreated }: { onClose: () => void; onCrea
 }
 
 /**
- * Ajuste le ciblage d'un document déjà déposé (écoles, classes,
- * destinataires) sans repasser par un nouveau fichier — utile quand
- * l'admin s'est trompé de classe ou veut ouvrir un document à toute l'école.
+ * Modifie un document déjà déposé : titre, description, ciblage (écoles,
+ * classes, destinataires) et, au besoin, le fichier lui-même — utile quand
+ * l'admin s'est trompé de nom ou de classe, veut ouvrir un document à toute
+ * l'école, ou doit publier une version corrigée du même document.
  */
-function EditCiblageModal({
+function EditDocumentModal({
   document,
   onClose,
   onSaved,
@@ -408,6 +410,9 @@ function EditCiblageModal({
   const [ecolesSelectionnees, setEcolesSelectionnees] = useState<Set<number>>(() => new Set(document.ecoles.map((e) => e.id)))
   const [classesSelectionnees, setClassesSelectionnees] = useState<Set<number>>(() => new Set(document.classes.map((c) => c.id)))
   const [ciblesSelectionnees, setCiblesSelectionnees] = useState<Set<CibleBibliotheque>>(() => new Set(document.cibles ?? []))
+  const [titre, setTitre] = useState(document.titre)
+  const [description, setDescription] = useState(document.description ?? '')
+  const [nouveauFichier, setNouveauFichier] = useState<File | null>(null)
   const [enCours, setEnCours] = useState(false)
 
   const basculer = <T,>(setter: Dispatch<SetStateAction<Set<T>>>) => (valeur: T) =>
@@ -423,12 +428,15 @@ function EditCiblageModal({
   const onSubmit = async () => {
     setEnCours(true)
     try {
-      await modifierCiblageDocument(document.id, {
+      await modifierDocument(document.id, {
+        titre: titre.trim(),
+        description: description.trim() || null,
         school_ids: [...ecolesSelectionnees],
         classe_ids: [...classesSelectionnees],
         cibles: [...ciblesSelectionnees],
       })
-      succes('Ciblage mis à jour.')
+      if (nouveauFichier) await remplacerFichierDocument(document.id, nouveauFichier)
+      succes(nouveauFichier ? 'Document et fichier mis à jour.' : 'Document mis à jour.')
       onSaved()
     } catch (err) {
       erreur((err as ApiError).message)
@@ -438,8 +446,40 @@ function EditCiblageModal({
   }
 
   return (
-    <Modal title={`Ciblage de « ${document.titre} »`} onClose={onClose}>
+    <Modal title={`Modifier « ${document.titre} »`} onClose={onClose}>
       <div className="flex flex-col gap-4">
+        <Input
+          label="Titre du document"
+          value={titre}
+          maxLength={150}
+          onChange={(e) => setTitre(e.target.value)}
+          error={titre.trim() === '' ? 'Le titre est requis.' : undefined}
+        />
+        <Textarea
+          label="Description"
+          rows={3}
+          maxLength={1000}
+          value={description}
+          onChange={(e) => setDescription(e.target.value)}
+        />
+        <div className="flex flex-col gap-1.5">
+          <span className="text-xs font-semibold tracking-wide text-navy-500 uppercase">Remplacer le fichier (optionnel)</span>
+          <p className="text-xs text-navy-500">
+            Fichier actuel : {document.fichier_nom_original} ({formatTaille(document.taille)})
+          </p>
+          <input
+            type="file"
+            accept=".pdf,.doc,.docx,.ppt,.pptx,.xls,.xlsx,.jpg,.jpeg,.png"
+            onChange={(e) => setNouveauFichier(e.target.files?.[0] ?? null)}
+            className="rounded-xl border border-navy-200 px-3 py-2 text-sm"
+          />
+          {nouveauFichier && (
+            <p className="text-xs text-navy-600">
+              L'ancien fichier sera remplacé par « {nouveauFichier.name} ».
+            </p>
+          )}
+        </div>
+
         <SelecteurEcoles schools={schools} selectionnees={ecolesSelectionnees} onToggle={toggleEcole} />
         <SelecteurClasses
           classes={classes}
@@ -453,7 +493,7 @@ function EditCiblageModal({
           <Button type="button" variant="secondary" onClick={onClose}>
             Annuler
           </Button>
-          <Button type="button" onClick={onSubmit} disabled={enCours || ecolesSelectionnees.size === 0}>
+          <Button type="button" onClick={onSubmit} disabled={enCours || titre.trim() === '' || ecolesSelectionnees.size === 0}>
             {enCours ? '…' : 'Enregistrer'}
           </Button>
         </div>
@@ -467,7 +507,7 @@ export function BibliothequePage() {
   const queryClient = useQueryClient()
   const [showForm, setShowForm] = useState(false)
   const [showImport, setShowImport] = useState(false)
-  const [editingCiblage, setEditingCiblage] = useState<DocumentBibliotheque | null>(null)
+  const [documentEnEdition, setDocumentEnEdition] = useState<DocumentBibliotheque | null>(null)
   const [recherche, setRecherche] = useState('')
   const [page, setPage] = useState(1)
 
@@ -564,8 +604,8 @@ export function BibliothequePage() {
                       </a>
                       {can('bibliotheque.update') && (
                         <button
-                          title="Modifier le ciblage"
-                          onClick={() => setEditingCiblage(document)}
+                          title="Modifier le document"
+                          onClick={() => setDocumentEnEdition(document)}
                           className="rounded-lg p-1.5 text-navy-400 transition-colors hover:bg-cream-100 hover:text-navy-700"
                         >
                           <Pencil className="h-4 w-4" />
@@ -628,12 +668,12 @@ export function BibliothequePage() {
         />
       )}
 
-      {editingCiblage && (
-        <EditCiblageModal
-          document={editingCiblage}
-          onClose={() => setEditingCiblage(null)}
+      {documentEnEdition && (
+        <EditDocumentModal
+          document={documentEnEdition}
+          onClose={() => setDocumentEnEdition(null)}
           onSaved={() => {
-            setEditingCiblage(null)
+            setDocumentEnEdition(null)
             invalider()
           }}
         />

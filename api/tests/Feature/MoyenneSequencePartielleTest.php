@@ -160,4 +160,60 @@ class MoyenneSequencePartielleTest extends TestCase
         // Total séquence 1 = 13 + 13 + 5 = 31 ; une seule séquence notée => note = 31, pas 15.5.
         $this->assertSame(31.0, $resultat['note']);
     }
+
+    /**
+     * Le réglage « Note de séquence non saisie » (`empty_cancel`) pilotait le
+     * seul secondaire : au primaire, la note de compétence ignorait toujours
+     * les séquences vides, quel que soit le réglage de l'établissement.
+     */
+    public function test_primaire_compte_la_sequence_vide_pour_zero_quand_le_reglage_le_demande(): void
+    {
+        $school = School::create(['name' => 'Elites Primaire Zero', 'code' => 'EPZ', 'type' => 'primaire', 'is_active' => true]);
+        Setting::set($school->id, 'num_sequences', 2);
+        Setting::set($school->id, 'empty_cancel', 'zero');
+
+        $annee = AnneeScolaire::create([
+            'school_id' => $school->id, 'libelle' => '2025-2026',
+            'date_debut' => '2025-09-01', 'date_fin' => '2026-07-31', 'is_active' => true,
+        ]);
+        $trimestre = Trimestre::create([
+            'annee_scolaire_id' => $annee->id, 'libelle' => 'Trimestre 1', 'ordre' => 1,
+            'date_debut' => '2025-09-01', 'date_fin' => '2025-12-15', 'is_active' => true,
+        ]);
+        $sequence1 = Sequence::create(['trimestre_id' => $trimestre->id, 'libelle' => 'Séquence 1', 'ordre' => 1]);
+        $sequence2 = Sequence::create(['trimestre_id' => $trimestre->id, 'libelle' => 'Séquence 2', 'ordre' => 2]);
+
+        $classe = Classe::create(['school_id' => $school->id, 'nom' => 'CM2']);
+        [$langue, $calcul] = collect(['Langue et communication', 'Calcul'])
+            ->map(fn (string $nom) => ClasseCompetence::create([
+                'classe_id' => $classe->id,
+                'competence_id' => Competence::create(['school_id' => $school->id, 'label_fr' => $nom])->id,
+                'notation' => 50,
+            ]))->all();
+
+        $eleve = $this->inscrireAnneeActive(Eleve::create([
+            'school_id' => $school->id, 'classe_id' => $classe->id,
+            'nom_complet' => 'ELEVE PRESENT AUX DEUX SEQUENCES', 'sexe' => 'M', 'statut' => 'actif',
+        ]));
+
+        // Langue n'est notée qu'en séquence 1 (total 31)...
+        foreach (['oral' => 13, 'ecrit' => 13, 'savoir_etre' => 5] as $composante => $valeur) {
+            Note::create(['eleve_id' => $eleve->id, 'classe_competence_id' => $langue->id,
+                'sequence_id' => $sequence1->id, 'composante' => $composante, 'valeur' => $valeur]);
+        }
+
+        // ... mais l'élève était bien là en séquence 2, où Calcul l'a noté :
+        // sa séquence 1 de Langue n'est donc pas « pas encore évaluée », elle
+        // est vide, et le réglage « zéro » la fait compter pour 0.
+        Note::create(['eleve_id' => $eleve->id, 'classe_competence_id' => $calcul->id,
+            'sequence_id' => $sequence2->id, 'composante' => 'oral', 'valeur' => 10]);
+
+        $service = app(MoyennePrimaireService::class);
+
+        $this->assertSame(15.5, $service->noteCompetenceEleve($eleve, $langue, $trimestre)['note']);
+
+        // Et le réglage inverse rend bien à la compétence sa note pleine.
+        Setting::set($school->id, 'empty_cancel', 'cancel');
+        $this->assertSame(31.0, $service->noteCompetenceEleve($eleve, $langue, $trimestre)['note']);
+    }
 }
