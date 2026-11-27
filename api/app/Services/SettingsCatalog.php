@@ -275,8 +275,12 @@ class SettingsCatalog
                 'key' => 'decor_bulletin_maternelle',
                 'groupe' => 'documents',
                 'type' => 'select',
-                'options' => ['aucun', 'etoiles', 'ballons', 'crayons'],
-                'default' => 'aucun',
+                'options' => ['etoiles', 'ballons', 'crayons', 'aucun'],
+                // Décoré par défaut : la direction a tranché « n'importe
+                // lequel convient », autant que la maternelle sorte des
+                // bulletins illustrés sans qu'on ait à y penser. « aucun »
+                // reste là pour y renoncer.
+                'default' => 'etoiles',
                 'label_fr' => 'Décor des bulletins de maternelle',
                 'label_en' => 'Nursery report card decoration',
             ],
