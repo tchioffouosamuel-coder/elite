@@ -38,4 +38,23 @@ trait FiltreParPerimetre
             ? $query
             : $query->whereIn($query->getModel()->getTable().'.'.static::colonneClasse(), $classes);
     }
+
+    /**
+     * Même filtre, levé pour qui détient ce privilège.
+     *
+     * Sert aux consultations qu'un agent doit pouvoir faire au-delà de ses
+     * classes sans pour autant cesser d'être borné partout ailleurs : une
+     * enseignante à qui les familles demandent chaque jour où en est la
+     * scolarité ou le bus de leur enfant a besoin de répondre pour n'importe
+     * quel élève de son école, pas de voir leurs notes.
+     *
+     * À réserver à la lecture : lever le périmètre sur une écriture
+     * reviendrait à ouvrir la correction d'un dossier qu'on ne suit pas.
+     */
+    public function scopeDansPerimetreSauf(Builder $query, ?User $user, string $permission): Builder
+    {
+        return $user?->aLaPermission($permission) === true
+            ? $query
+            : $query->dansPerimetre($user);
+    }
 }

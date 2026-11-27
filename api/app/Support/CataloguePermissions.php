@@ -334,6 +334,15 @@ class CataloguePermissions
          */
         'finance' => ['Finances', 'Finance', [
             'finance.view' => ['Consulter la situation financière', 'View financial position'],
+            // Pour l'agent borné à ses classes — un enseignant — à qui les
+            // familles demandent chaque jour où en est la scolarité ou le bus
+            // de leur enfant : il répond pour tout élève de ses écoles, sans
+            // cesser d'être borné ailleurs (notes, bulletins, discipline).
+            // Lecture seule : corriger un dossier reste réservé au périmètre.
+            'finance.consulter_tous_eleves' => [
+                'Consulter la scolarité de tout élève, au-delà de ses classes',
+                'View any pupil’s fees, beyond their own classes',
+            ],
             'finance.encaisser' => ['Encaisser les frais de scolarité et délivrer les reçus', 'Collect fees and issue receipts'],
             'finance.annuler' => ['Annuler un encaissement', 'Cancel a payment'],
             'finance.depenses' => ['Enregistrer et suivre les dépenses', 'Record and track expenses'],

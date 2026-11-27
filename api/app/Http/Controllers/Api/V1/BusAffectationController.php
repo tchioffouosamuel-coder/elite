@@ -68,11 +68,13 @@ class BusAffectationController extends Controller
     /**
      * Transport d'un seul élève, pour sa fiche — `null` s'il n'est pas
      * souscrit. Borné au périmètre du compte : un enseignant n'y lit que
-     * les élèves de ses classes.
+     * les élèves de ses classes, sauf s'il détient
+     * `finance.consulter_tous_eleves` — c'est le bus qu'on lui demande le
+     * plus souvent au portail.
      */
     public function eleve(Request $request, int $eleveId): JsonResponse
     {
-        Eleve::forSchool(Tenant::schoolIds())->dansPerimetre($request->user())->findOrFail($eleveId);
+        Eleve::forSchool(Tenant::schoolIds())->dansPerimetreSauf($request->user(), 'finance.consulter_tous_eleves')->findOrFail($eleveId);
 
         $eleve = $this->service->listerElevesTransport(Tenant::schoolIds(), null, null, $eleveId)
             ->first(fn (Eleve $e) => $e->id === $eleveId);

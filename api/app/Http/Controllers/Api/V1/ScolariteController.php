@@ -74,7 +74,14 @@ class ScolariteController extends Controller
      */
     public function dossier(Request $request, int $eleveId): JsonResponse
     {
-        $eleve = Eleve::forSchool(Tenant::schoolIds())->dansPerimetre($request->user())->with('classe')->findOrFail($eleveId);
+        // `finance.consulter_tous_eleves` lève le bornage pour cette seule
+        // lecture : l'agent à qui les familles demandent où en est la
+        // scolarité de leur enfant doit pouvoir répondre pour tout élève de
+        // ses écoles, sans gagner d'accès ailleurs.
+        $eleve = Eleve::forSchool(Tenant::schoolIds())
+            ->dansPerimetreSauf($request->user(), 'finance.consulter_tous_eleves')
+            ->with('classe')
+            ->findOrFail($eleveId);
 
         $dossier = $this->service->dossier($eleve, $this->annee($request, $eleve->school_id));
         $dossier->load('eleve.classe');
