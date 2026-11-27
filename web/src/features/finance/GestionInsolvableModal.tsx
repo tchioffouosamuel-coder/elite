@@ -242,7 +242,18 @@ function SectionDettes({ eleveId, onChange }: { eleveId: number; onChange: () =>
     }
   }
 
-  const retirer = async (id: number) => {
+  /**
+   * Une dette déjà imputée allège le reliquat du dossier en partant : on la
+   * fait confirmer, au contraire d'une dette encore en attente, qui ne pèse
+   * sur rien.
+   */
+  const retirer = async (montantDette: number, imputee: boolean, id: number) => {
+    if (imputee && !await confirmer({
+      titre: 'Supprimer cette dette ?',
+      message: `${francs(montantDette)} seront retirés du reliquat du dossier. Les autres dettes et les paiements déjà enregistrés ne changent pas.`,
+      action: 'Supprimer',
+    })) return
+
     try {
       await supprimerDetteAnterieure(id)
       succes('Dette retirée.')
@@ -282,11 +293,9 @@ function SectionDettes({ eleveId, onChange }: { eleveId: number; onChange: () =>
                   {d.motif ? ` · ${d.motif}` : ''}
                 </span>
               </div>
-              {!d.imputee && (
-                <button onClick={() => retirer(d.id)} className="rounded-lg p-1 text-navy-300 hover:bg-cream-100 hover:text-red-500">
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              )}
+              <button onClick={() => retirer(d.montant, d.imputee, d.id)} className="rounded-lg p-1 text-navy-300 hover:bg-cream-100 hover:text-red-500">
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
             </li>
           ))}
         </ul>

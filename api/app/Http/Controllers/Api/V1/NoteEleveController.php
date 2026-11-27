@@ -28,7 +28,13 @@ class NoteEleveController extends Controller
         private readonly MoyennePrimaireService $moyennesPrimaire,
     ) {}
 
-    public function index(Request $request, int $eleveId): JsonResponse
+    /**
+     * `$publieesSeulement` : vrai quand l'appel vient de l'élève lui-même
+     * ({@see EleveEspaceController::notes()}), pour qu'il ne voie pas une
+     * séquence que la direction n'a pas publiée aux familles — le personnel,
+     * lui, voit tout, c'est justement le travail en cours.
+     */
+    public function index(Request $request, int $eleveId, bool $publieesSeulement = false): JsonResponse
     {
         $eleve = Eleve::forSchool(Tenant::schoolIds())->dansPerimetre($request->user())->with('classe.school')->findOrFail($eleveId);
 
@@ -40,6 +46,10 @@ class NoteEleveController extends Controller
 
         $trimestre = $this->trimestre($request, $school->id);
         $sequences = $trimestre->sequencesRetenues();
+
+        if ($publieesSeulement) {
+            $sequences = $sequences->filter->notes_publiees->values();
+        }
 
         $donnees = $school->estSecondaire()
             ? $this->parMatiere($eleve, $trimestre, $sequences)

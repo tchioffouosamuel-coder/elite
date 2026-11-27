@@ -8,13 +8,21 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class Sequence extends Model
 {
-    protected $fillable = ['trimestre_id', 'ordre', 'libelle', 'saisie_ouverte'];
+    protected $fillable = ['trimestre_id', 'ordre', 'libelle', 'saisie_ouverte', 'notes_publiees', 'classement_publie'];
 
-    protected $attributes = ['saisie_ouverte' => true];
+    protected $attributes = [
+        'saisie_ouverte' => true,
+        'notes_publiees' => true,
+        'classement_publie' => true,
+    ];
 
     protected function casts(): array
     {
-        return ['saisie_ouverte' => 'boolean'];
+        return [
+            'saisie_ouverte' => 'boolean',
+            'notes_publiees' => 'boolean',
+            'classement_publie' => 'boolean',
+        ];
     }
 
     public function verifierSaisieNotes(User $user, int $schoolId): void

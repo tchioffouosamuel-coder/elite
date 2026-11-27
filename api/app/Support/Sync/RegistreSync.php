@@ -237,7 +237,7 @@ class RegistreSync
             ],
             'sequences' => [
                 'modele' => Sequence::class,
-                'colonnes' => ['id', 'trimestre_id', 'ordre', 'libelle', 'saisie_ouverte'],
+                'colonnes' => ['id', 'trimestre_id', 'ordre', 'libelle', 'saisie_ouverte', 'notes_publiees', 'classement_publie'],
                 'portee' => fn(Builder $q, int $s) => $q->whereHas('trimestre.anneeScolaire', fn($a) => $a->where('school_id', $s)),
                 'permission' => null,
             ],

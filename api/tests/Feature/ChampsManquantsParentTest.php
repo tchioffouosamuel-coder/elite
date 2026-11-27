@@ -4,9 +4,12 @@ namespace Tests\Feature;
 
 use App\Models\Eleve;
 use App\Models\School;
+use App\Models\Setting;
 use App\Models\Tuteur;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
@@ -93,5 +96,92 @@ class ChampsManquantsParentTest extends TestCase
         $this->assertSame('699000001', $this->tuteur->telephone);
         $this->assertSame('Enseignant', $this->tuteur->profession);
         $this->assertTrue($this->tuteur->telephones()->where('is_principal', true)->exists());
+    }
+
+    /*
+     * Photo de l'élève déposée par la famille : fermée par défaut, à la
+     * demande de la direction (les familles envoyaient des portraits de
+     * fantaisie alors que l'école photographie elle-même ses élèves).
+     */
+
+    public function test_le_parent_ne_peut_pas_deposer_la_photo_par_defaut(): void
+    {
+        Storage::fake('public');
+
+        $this->actingAs($this->userParent, 'sanctum')
+            ->postJson("/api/v1/parent/enfants/{$this->eleve->id}/completer/photo", [
+                'photo' => UploadedFile::fake()->image('enfant.jpg'),
+            ])
+            ->assertStatus(403);
+
+        $this->assertNull($this->eleve->fresh()->photo_path);
+    }
+
+    public function test_une_photo_manquante_n_est_pas_reclamee_quand_le_depot_est_ferme(): void
+    {
+        $champs = $this->actingAs($this->userParent, 'sanctum')
+            ->getJson('/api/v1/parent/champs-manquants')
+            ->assertOk()
+            ->json('data.enfants.0.champs');
+
+        $this->assertNotContains('photo', $champs);
+    }
+
+    public function test_une_photo_manquante_est_reclamee_quand_l_ecole_ouvre_le_depot(): void
+    {
+        Setting::set($this->school->id, 'photo_eleve_par_parent', 'oui');
+
+        $champs = $this->actingAs($this->userParent, 'sanctum')
+            ->getJson('/api/v1/parent/champs-manquants')
+            ->assertOk()
+            ->json('data.enfants.0.champs');
+
+        $this->assertContains('photo', $champs);
+    }
+
+    public function test_le_parent_depose_la_photo_quand_l_ecole_l_autorise(): void
+    {
+        Storage::fake('public');
+        Setting::set($this->school->id, 'photo_eleve_par_parent', 'oui');
+
+        $this->actingAs($this->userParent, 'sanctum')
+            ->postJson("/api/v1/parent/enfants/{$this->eleve->id}/completer/photo", [
+                'photo' => UploadedFile::fake()->image('enfant.jpg'),
+            ])
+            ->assertOk();
+
+        $this->assertNotNull($this->eleve->fresh()->photo_path);
+    }
+
+    /** Le portail doit pouvoir cacher le bouton plutôt que de le proposer en vain. */
+    public function test_la_fiche_enfant_dit_si_la_photo_est_deposable(): void
+    {
+        $this->actingAs($this->userParent, 'sanctum')
+            ->getJson("/api/v1/parent/enfants/{$this->eleve->id}")
+            ->assertOk()
+            ->assertJsonPath('data.photo_modifiable', false);
+
+        Setting::set($this->school->id, 'photo_eleve_par_parent', 'oui');
+
+        $this->actingAs($this->userParent, 'sanctum')
+            ->getJson("/api/v1/parent/enfants/{$this->eleve->id}")
+            ->assertOk()
+            ->assertJsonPath('data.photo_modifiable', true);
+    }
+
+    /** Une photo déjà prise par l'école ne se remplace pas depuis le portail, même autorisation donnée. */
+    public function test_la_photo_deja_enregistree_reste_non_remplacable(): void
+    {
+        Storage::fake('public');
+        Setting::set($this->school->id, 'photo_eleve_par_parent', 'oui');
+        $this->eleve->update(['photo_path' => 'eleves/deja.jpg']);
+
+        $this->actingAs($this->userParent, 'sanctum')
+            ->postJson("/api/v1/parent/enfants/{$this->eleve->id}/completer/photo", [
+                'photo' => UploadedFile::fake()->image('autre.jpg'),
+            ])
+            ->assertStatus(422);
+
+        $this->assertSame('eleves/deja.jpg', $this->eleve->fresh()->photo_path);
     }
 }

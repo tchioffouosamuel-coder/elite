@@ -264,7 +264,7 @@ class ScolariteService extends BaseService
     /**
      * Corrige le montant ou le motif d'une dette antérieure déjà saisie,
      * sans repasser par suppression + recréation. Si elle est déjà imputée à
-     * un dossier, le `report_dette` de ce dossier est ajusté du même écart —
+     * un dossier, le reliquat de ce dossier est ajusté du même écart —
      * jamais en dessous de ce qui a déjà été réglé dessus, même garde-fou que
      * {@see oublierDetteAnterieure()} pour ne pas transformer un versement
      * déjà encaissé en avance fictive.
@@ -276,21 +276,11 @@ class ScolariteService extends BaseService
         }
 
         return $this->transaction(function () use ($dette, $nouveauMontant, $motif) {
-            $ecart = $nouveauMontant - $dette->montant;
-
-            if ($dette->imputee_dossier_id !== null && $ecart !== 0) {
-                $dossier = DossierScolarite::findOrFail($dette->imputee_dossier_id);
-                $dejaPaye = (int) (collect($dossier->rubriques)->firstWhere('cle', 'report_dette')['montant_paye'] ?? 0);
-                $nouveauReportDette = $dossier->report_dette + $ecart;
-
-                if ($nouveauReportDette < $dejaPaye) {
-                    throw new RuntimeException(
-                        'Le nouveau montant est inférieur à ce qui a déjà été réglé sur ce reliquat ('
-                        . number_format($dejaPaye, 0, ',', ' ') . ' F déjà versés).',
-                    );
-                }
-
-                $dossier->update(['report_dette' => $nouveauReportDette]);
+            if ($dette->imputee_dossier_id !== null) {
+                $this->ajusterReliquatDossier(
+                    DossierScolarite::findOrFail($dette->imputee_dossier_id),
+                    $nouveauMontant - $dette->montant,
+                );
             }
 
             $dette->update(['montant' => $nouveauMontant, 'motif' => $motif]);
@@ -299,14 +289,78 @@ class ScolariteService extends BaseService
         });
     }
 
-    /** Retire une dette non encore imputée — une fois reprise dans un dossier, elle ne se supprime plus isolément. */
+    /**
+     * Retire une dette antérieure saisie à tort. Tant qu'elle n'est reprise
+     * dans aucun dossier, il n'y a que la ligne à jeter ; une fois imputée,
+     * le reliquat du dossier se défait du même montant — exactement
+     * {@see modifierDetteAnterieure()} avec un écart de `-montant`, et le
+     * même garde-fou sur ce qui a déjà été versé.
+     *
+     * Distinct d'{@see oublierDetteAnterieure()}, qui efface TOUT le reliquat
+     * de l'élève : ici une dette parmi plusieurs s'annule sans toucher aux
+     * autres — le cas d'une saisie en double.
+     */
     public function supprimerDetteAnterieure(DetteAnterieure $dette): void
     {
-        if ($dette->imputee_dossier_id !== null) {
-            throw new RuntimeException('Cette dette a déjà été imputée à un dossier ; elle ne peut plus être retirée isolément.');
+        $this->transaction(function () use ($dette) {
+            if ($dette->imputee_dossier_id !== null) {
+                $this->ajusterReliquatDossier(
+                    DossierScolarite::findOrFail($dette->imputee_dossier_id),
+                    -$dette->montant,
+                );
+            }
+
+            $dette->delete();
+        });
+    }
+
+    /**
+     * Applique un écart au reliquat d'années antérieures porté par un
+     * dossier, jamais en dessous de ce qui a déjà été réglé dessus.
+     *
+     * Ce reliquat vit à l'un ou l'autre de deux endroits, et il faut trouver
+     * le bon : sur `report_dette` pour un dossier ouvert directement, ou déjà
+     * converti en ligne de frais annexe « Dette antérieure » pour un dossier
+     * né d'une préinscription — le cas de tous les élèves repris par import
+     * (cf. `PreinscriptionService::convertirDetteEnFraisAnnexe()`, qui remet
+     * alors `report_dette` à zéro). Écrire dans `report_dette` sans regarder
+     * reviendrait, pour ceux-là, à compter la dette deux fois en la montant
+     * et à buter sur un « 0 F déjà versés » incompréhensible en la baissant.
+     */
+    private function ajusterReliquatDossier(DossierScolarite $dossier, int $ecart): void
+    {
+        if ($ecart === 0) {
+            return;
         }
 
-        $dette->delete();
+        $ligneFrais = $dossier->report_dette > 0
+            ? null
+            : DossierFraisAnnexe::where('dossier_scolarite_id', $dossier->id)
+                ->whereNull('frais_annexe_id')
+                ->where('libelle', 'Dette antérieure')
+                ->first();
+
+        $rubrique = collect($dossier->rubriques)->first(
+            fn (array $r) => $ligneFrais !== null
+                ? $r['dossier_frais_annexe_id'] === $ligneFrais->id
+                : $r['cle'] === 'report_dette',
+        );
+
+        $dejaPaye = (int) ($rubrique['montant_paye'] ?? 0);
+        $nouveau = ($ligneFrais !== null ? (int) $ligneFrais->montant : $dossier->report_dette) + $ecart;
+
+        if ($nouveau < $dejaPaye) {
+            throw new RuntimeException(
+                'Le reliquat du dossier ne peut pas descendre en dessous de ce qui a déjà été réglé dessus ('
+                . number_format($dejaPaye, 0, ',', ' ') . ' F déjà versés).',
+            );
+        }
+
+        if ($ligneFrais !== null) {
+            $ligneFrais->update(['montant' => $nouveau]);
+        } else {
+            $dossier->update(['report_dette' => $nouveau]);
+        }
     }
 
     /**

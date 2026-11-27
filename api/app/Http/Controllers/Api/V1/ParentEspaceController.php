@@ -38,6 +38,7 @@ use App\Services\ObservationService;
 use App\Services\PreinscriptionService;
 use App\Services\ProgressionService;
 use App\Services\ScolariteService;
+use App\Services\SettingsCatalog;
 use App\Support\ParentAccess;
 use App\Support\Pdf\BulletinGenerator;
 use App\Support\Pdf\BulletinPrimaireGenerator;
@@ -144,11 +145,31 @@ class ParentEspaceController extends Controller
     {
         $champs = array_values(array_filter(self::CHAMPS_ELEVE, fn (string $champ) => blank($e->{$champ})));
 
-        if (blank($e->photo_path)) {
+        // Réclamer une photo que le parent n'a pas le droit de déposer ne
+        // ferait que gonfler le compteur « informations manquantes » sans
+        // qu'il puisse rien y faire.
+        if (blank($e->photo_path) && $this->photoParParentAutorisee($e)) {
             $champs[] = 'photo';
         }
 
         return $champs;
+    }
+
+    /**
+     * L'établissement de cet élève laisse-t-il les familles déposer sa
+     * photo ? Fermé par défaut : l'école photographie elle-même ses élèves,
+     * et les portraits de fantaisie déposés depuis le portail n'ont pas leur
+     * place sur un bulletin ou une carte scolaire. Réglage par école
+     * (`photo_eleve_par_parent`) : un parent de trois enfants dans trois
+     * établissements peut donc l'avoir pour l'un et pas pour l'autre.
+     */
+    private function photoParParentAutorisee(Eleve $e): bool
+    {
+        return Setting::get(
+            $e->school_id,
+            'photo_eleve_par_parent',
+            SettingsCatalog::default('photo_eleve_par_parent'),
+        ) === 'oui';
     }
 
     /** @return list<string> */
@@ -231,6 +252,9 @@ class ParentEspaceController extends Controller
             'adresse' => $e->adresse,
             'photo_url' => $e->photo_path ? asset('storage/'.$e->photo_path) : null,
             'photo_tenue_url' => $e->photo_tenue_path ? asset('storage/'.$e->photo_tenue_path) : null,
+            // Pour que le portail cache le bouton au lieu de le proposer puis
+            // d'échouer : déjà une photo, ou école qui ne l'autorise pas.
+            'photo_modifiable' => blank($e->photo_path) && $this->photoParParentAutorisee($e),
             'redoublant' => (bool) $e->redoublant,
             'statut' => $e->statut,
             'classe' => $e->classe ? ['id' => $e->classe->id, 'nom' => $e->classe->nom, 'sous_systeme' => $e->classe->sousSysteme?->nom] : null,
@@ -305,10 +329,20 @@ class ParentEspaceController extends Controller
      * traitement (recadrage carré 600×600) que côté personnel, cf.
      * `EleveController::photo()`. Refusé si une photo existe déjà : la
      * remplacer reste un geste réservé à l'établissement.
+     *
+     * Refusé aussi, et d'abord, quand l'école ne l'autorise pas du tout
+     * ({@see photoParParentAutorisee()}) — le cas par défaut.
      */
     public function completerPhotoEnfant(Request $request, int $eleveId): JsonResponse
     {
         $e = ParentAccess::assertEnfant($request->user(), $eleveId);
+
+        if (! $this->photoParParentAutorisee($e)) {
+            return ApiResponse::error(
+                "L'établissement photographie lui-même ses élèves : la photo ne peut pas être ajoutée depuis l'espace parents.",
+                403,
+            );
+        }
 
         if ($e->photo_path) {
             return ApiResponse::error('Une photo est déjà enregistrée pour cet enfant.', 422);
@@ -514,9 +548,14 @@ class ParentEspaceController extends Controller
      * bulletin officiel (cf. {@see NoteEleveController}, dont ce point de
      * terminaison est une version allégée). Les résultats trimestriels
      * (bulletin) restent soumis à l'activation par l'admin
-     * ({@see bulletin()}) ; la séquence, elle, est toujours visible dès
-     * qu'une note existe — sauf si ce tuteur a été désactivé pour cet enfant
-     * ({@see ParentAccess::peutVoirResultats()}).
+     * ({@see bulletin()}).
+     *
+     * Côté séquence, trois choses peuvent fermer l'accès, indépendantes :
+     * ce tuteur a été désactivé pour cet enfant
+     * ({@see ParentAccess::peutVoirResultats()}), la scolarité est impayée
+     * au-delà du seuil ({@see blocageNotesPourImpaye()}), ou la direction
+     * n'a pas publié la séquence (`notes_publiees`, et `classement_publie`
+     * pour le seul rang — cf. `SequenceController::publication()`).
      */
     public function notes(Request $request, int $eleveId): JsonResponse
     {
@@ -541,7 +580,11 @@ class ParentEspaceController extends Controller
             ? Trimestre::whereHas('anneeScolaire', fn ($q) => $q->where('school_id', $school->id))->findOrFail($request->integer('trimestre_id'))
             : Trimestre::whereHas('anneeScolaire', fn ($q) => $q->where('school_id', $school->id))->where('is_active', true)->firstOrFail();
 
-        $sequences = $trimestre->sequencesRetenues();
+        // Seules les séquences publiées descendent jusqu'à la famille : une
+        // séquence retenue mais non publiée disparaît de la grille, colonne
+        // comprise, plutôt que d'y laisser une colonne vide qui se lirait
+        // comme « votre enfant n'a pas été noté ».
+        $sequences = $trimestre->sequencesRetenues()->filter->notes_publiees->values();
         [$courante, $precedente] = $this->sequencesDeComparaison($sequences);
 
         $donnees = $school->estSecondaire()
@@ -584,6 +627,12 @@ class ParentEspaceController extends Controller
 
         foreach ($sequences as $sequence) {
             if (! in_array($sequence->ordre, self::ORDRES_SEQUENCES_INTERMEDIAIRES, true)) {
+                continue;
+            }
+
+            // Drapeau distinct de `notes_publiees` : l'usage courant est de
+            // montrer les notes et de retenir le rang jusqu'au conseil.
+            if (! $sequence->classement_publie) {
                 continue;
             }
 
@@ -784,6 +833,7 @@ class ParentEspaceController extends Controller
             }
 
             $resultat = $this->moyennesPrimaire->noteCompetenceEleve($eleve, $cc, $trimestre);
+            $repartition = $cc->repartitionVolets();
             $totalCourant = $courante ? ($resultat['totaux_sequences'][$courante->id] ?? null) : null;
             $totalPrecedent = $precedente ? ($resultat['totaux_sequences'][$precedente->id] ?? null) : null;
 
@@ -797,6 +847,30 @@ class ParentEspaceController extends Controller
                     'sequence_id' => $s->id,
                     'libelle' => $s->libelle,
                     'total' => $resultat['totaux_sequences'][$s->id] ?? null,
+                ])->values(),
+                /*
+                 * Le détail par volet — oral, écrit, savoir-être, pratique —
+                 * et non le seul total : des familles croyaient la note
+                 * globale purement écrite, faute de voir ce qu'elle
+                 * recouvre. C'est déjà ce que le bulletin papier détaille
+                 * ligne par ligne (`BulletinPrimaireService`) ; l'écran s'y
+                 * aligne.
+                 *
+                 * Seul le code part d'ici : le libellé est traduit côté
+                 * client, qui a la place d'écrire « Savoir-être » en toutes
+                 * lettres là où la grille du PDF doit abréger.
+                 *
+                 * `voletsNotes()` écarte les volets sans points dans cette
+                 * classe : on n'annonce pas une colonne qui ne peut rien
+                 * porter.
+                 */
+                'volets' => collect($cc->voletsNotes())->map(fn (string $composante) => [
+                    'code' => $composante,
+                    'bareme' => $repartition[$composante] ?? null,
+                    'notes' => $sequences->map(fn ($s) => [
+                        'sequence_id' => $s->id,
+                        'valeur' => $resultat['volets'][$composante][$s->id] ?? null,
+                    ])->values(),
                 ])->values(),
                 // Pas de note trimestrielle ici, même choix que côté
                 // secondaire : réservée au bulletin officiel publié.

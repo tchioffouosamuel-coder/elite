@@ -257,6 +257,48 @@ class SettingsCatalog
                 'label_fr' => 'Date d\'exclusion des élèves insolvables',
                 'label_en' => 'Exclusion date for insolvent students',
             ],
+            /*
+             * Cadre décoratif des bulletins de maternelle — la direction
+             * voulait retrouver les bulletins illustrés confectionnés à la
+             * main. Les thèmes sont dessinés par le logiciel
+             * ({@see \App\Support\Pdf\DecorMaternelle}) et volontairement
+             * géométriques : un décor livré ne peut pas reprendre de
+             * personnages sous licence. Une école qui dispose de ses propres
+             * illustrations devra passer par un décor téléversé — pas encore
+             * proposé ici, pour ne pas offrir un choix sans image à lui
+             * donner.
+             *
+             * Sans effet hors maternelle : les bulletins du primaire et du
+             * secondaire ne portent pas de décor.
+             */
+            [
+                'key' => 'decor_bulletin_maternelle',
+                'groupe' => 'documents',
+                'type' => 'select',
+                'options' => ['aucun', 'etoiles', 'ballons', 'crayons'],
+                'default' => 'aucun',
+                'label_fr' => 'Décor des bulletins de maternelle',
+                'label_en' => 'Nursery report card decoration',
+            ],
+            /*
+             * Demande de la direction : les familles téléversaient des
+             * portraits de fantaisie, alors que l'école photographie
+             * elle-même les élèves. Bloqué par défaut — l'établissement
+             * rouvre la voie s'il préfère s'épargner la séance photo.
+             *
+             * Ne concerne que l'espace parents : le personnel muni de
+             * `eleves.photo` reste seul maître de la photo d'un élève
+             * (cf. `EleveController::photo()`).
+             */
+            [
+                'key' => 'photo_eleve_par_parent',
+                'groupe' => 'parents',
+                'type' => 'select',
+                'options' => ['non', 'oui'],
+                'default' => 'non',
+                'label_fr' => "Autoriser les parents à ajouter la photo de leur enfant",
+                'label_en' => 'Allow parents to upload their child\'s photo',
+            ],
             // Configurables ici plutôt que dans `.env` : un mot de passe par
             // défaut qui ne dépend plus d'une variable serveur inaccessible
             // sans le devops, et modifiable par le super admin lui-même dès

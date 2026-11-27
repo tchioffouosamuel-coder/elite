@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\Eleve;
 use App\Models\School;
+use App\Models\Setting;
 use App\Models\Tuteur;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -58,11 +59,18 @@ class ElevePhotoUploadTest extends TestCase
         $this->assertPhotoCarreeStockee($eleve->id);
     }
 
+    /**
+     * Ce cas porte sur le traitement de l'image (recadrage carré), pas sur
+     * le droit de la déposer : le dépôt par la famille étant désormais fermé
+     * par défaut, il faut l'ouvrir explicitement ici — cf.
+     * `ChampsManquantsParentTest` pour le réglage lui-même.
+     */
     public function test_parent_peut_completer_la_photo_de_son_enfant(): void
     {
         Storage::fake('public');
 
         $eleve = $this->eleve('26SEC2', 'Parent Photo');
+        Setting::set($this->school->id, 'photo_eleve_par_parent', 'oui');
         $parent = $this->parentPour($eleve);
 
         $this->actingAs($parent, 'sanctum')

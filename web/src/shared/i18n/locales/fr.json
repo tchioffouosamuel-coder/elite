@@ -889,6 +889,13 @@
     "sequence_numero": "Séquence {{numero}}",
     "ouverte": "Ouverte",
     "fermee": "Fermée",
+    "publication_familles": "Visible par les familles",
+    "notes_en_ligne": "Notes en ligne",
+    "moyenne_rang": "Moyenne et rang",
+    "notes_en_ligne_sequence": "Notes en ligne — séquence {{numero}}",
+    "moyenne_rang_sequence": "Moyenne et rang — séquence {{numero}}",
+    "visible": "Visible",
+    "masquee": "Masquée",
     "title": "Notes",
     "sequence": "Séquence",
     "trimestre": "Trimestre",
@@ -954,7 +961,12 @@
     "rang_valeur": "{{rang}}e/{{effectif}}",
     "rang_premier": "1er/{{effectif}}",
     "bloque_titre": "Notes indisponibles",
-    "bloque_message": "Un solde de {{montant}} reste dû. Régularisez à la caisse de l'établissement pour consulter les notes de séquence."
+    "bloque_message": "Un solde de {{montant}} reste dû. Régularisez à la caisse de l'établissement pour consulter les notes de séquence.",
+    "detail_volets": "Détail de la note",
+    "volet_oral": "Oral",
+    "volet_ecrit": "Écrit",
+    "volet_savoir_etre": "Savoir-être",
+    "volet_pratique": "Pratique"
   },
   "avis": {
     "title": "Espace d'évaluation",

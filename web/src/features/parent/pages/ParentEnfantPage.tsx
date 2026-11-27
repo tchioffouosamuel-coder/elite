@@ -53,7 +53,9 @@ import {
   type JourAssiduite,
   type EnfantDossier,
   type ModificationEnfantPayload,
+  type SequenceNotesEnfant,
   type TendanceNote,
+  type VoletNotesEnfant,
 } from '@/features/parent/api'
 import { PhotoCaptureModal } from '@/features/parent/components/PhotoCaptureModal'
 import { PaymentProgress } from '@/features/parent/components/PaymentProgress'
@@ -147,7 +149,7 @@ export function ParentEnfantPage() {
         <div className="flex flex-wrap items-center gap-3">
           {e.photo_url ? (
             <Photo url={e.photo_url} nom={e.nom_complet} onReplace={proposerPhoto}><img src={e.photo_url} alt={e.nom_complet} className="h-14 w-14 rounded-full object-cover ring-1 ring-navy-100" /></Photo>
-          ) : (
+          ) : e.photo_modifiable ? (
             <button
               type="button"
               onClick={() => setCaptureOuverte(true)}
@@ -157,6 +159,10 @@ export function ParentEnfantPage() {
               <span className="group-hover:opacity-0">{e.nom_complet.split(' ').map((p) => p[0]).slice(0, 2).join('').toUpperCase()}</span>
               <Camera className="absolute h-5 w-5 opacity-0 transition-opacity group-hover:opacity-100" />
             </button>
+          ) : (
+            <div className="flex h-14 w-14 items-center justify-center rounded-full bg-navy-700 text-lg font-bold text-cream-50">
+              {e.nom_complet.split(' ').map((p) => p[0]).slice(0, 2).join('').toUpperCase()}
+            </div>
           )}
           <div className="min-w-0">
             <h1 className="break-words font-display text-2xl font-bold tracking-tight text-navy-900">{e.nom_complet}</h1>
@@ -200,7 +206,7 @@ export function ParentEnfantPage() {
         <div className="mb-4 flex items-center gap-4">
           {e.photo_url ? (
             <Photo url={e.photo_url} nom={e.nom_complet} onReplace={proposerPhoto}><img src={e.photo_url} alt={e.nom_complet} className="h-24 w-24 flex-none rounded-xl object-cover ring-1 ring-navy-100" /></Photo>
-          ) : (
+          ) : e.photo_modifiable ? (
             <button
               type="button"
               onClick={() => setCaptureOuverte(true)}
@@ -210,6 +216,18 @@ export function ParentEnfantPage() {
               <Camera className="h-5 w-5" />
               <span className="px-1 text-center text-[0.6875rem] font-medium leading-tight">Ajouter une photo / Add a photo</span>
             </button>
+          ) : (
+            // L'école photographie elle-même ses élèves : on le dit, plutôt
+            // que de laisser un emplacement vide qui ressemble à une panne.
+            <div
+              className="flex h-24 w-24 flex-none flex-col items-center justify-center gap-1 rounded-xl bg-cream-100 text-navy-300 ring-1 ring-navy-100"
+              title="Photo prise par l'école / Photo taken by the school"
+            >
+              <Camera className="h-5 w-5" />
+              <span className="px-1 text-center text-[0.6875rem] font-medium leading-tight">
+                Photo prise par l'école / Taken by the school
+              </span>
+            </div>
           )}
           <Champ label="Nom complet / Full name" valeur={e.nom_complet} />
         </div>
@@ -1104,6 +1122,7 @@ function NotesCard({ eleveId }: { eleveId: number }) {
                         )
                       })}
                     </div>
+                    <VoletsDetail volets={ligne.volets} sequences={data?.sequences ?? []} />
                   </div>
                 )
               })}
@@ -1112,6 +1131,63 @@ function NotesCard({ eleveId }: { eleveId: number }) {
         </div>
       )}
     </Card>
+  )
+}
+
+/**
+ * Ce que recouvre la note globale du primaire : oral, écrit, savoir-être,
+ * pratique. Des familles la croyaient purement écrite — le bulletin papier le
+ * détaille déjà, l'écran le taisait.
+ *
+ * Une seule séquence affichée (le cas courant) : une ligne par volet. Deux ou
+ * plus : la séquence est rappelée devant chaque note, faute de quoi « 5 · 6 »
+ * ne se lirait pas.
+ */
+function VoletsDetail({ volets, sequences }: {
+  volets?: VoletNotesEnfant[]
+  sequences: SequenceNotesEnfant[]
+}) {
+  const { t } = useTranslation()
+
+  if (!volets?.length) return null
+
+  // Rien de noté sur aucun volet : la ligne de total dit déjà « — », inutile
+  // de la doubler d'un détail entièrement vide.
+  if (volets.every((v) => v.notes.every((n) => n.valeur == null))) return null
+
+  const libelleSequence = (sequenceId: number) =>
+    sequences.find((s) => s.id === sequenceId)?.libelle ?? ''
+
+  return (
+    <div className="flex flex-col gap-1 rounded-md bg-cream-100 px-2.5 py-1.5">
+      <span className="text-[0.6875rem] font-semibold uppercase tracking-wide text-navy-400">
+        {t('parentNotes.detail_volets')}
+      </span>
+      <div className="flex flex-col gap-0.5">
+        {volets.map((volet) => (
+          <div key={volet.code} className="flex items-baseline justify-between gap-2 text-xs">
+            {/* `whitespace-nowrap` : sans lui, « Savoir-être » se coupe au
+                trait d'union sur un téléphone étroit. */}
+            <span className="whitespace-nowrap text-navy-500">
+              {t(`parentNotes.volet_${volet.code}`)}
+              {volet.bareme !== null && (
+                <span className="ml-1 text-navy-400">/{volet.bareme}</span>
+              )}
+            </span>
+            <span className="flex flex-wrap justify-end gap-x-2 tabular-nums font-medium text-navy-700">
+              {volet.notes.map((n) => (
+                <span key={n.sequence_id}>
+                  {volet.notes.length > 1 && (
+                    <span className="mr-1 font-normal text-navy-400">{libelleSequence(n.sequence_id)} :</span>
+                  )}
+                  {n.valeur ?? '—'}
+                </span>
+              ))}
+            </span>
+          </div>
+        ))}
+      </div>
+    </div>
   )
 }
 

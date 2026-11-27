@@ -149,6 +149,12 @@ export interface ClasseMatiere {
   quota_horaire: number | null;
   groupe: number;
   competences: string | null;
+  /**
+   * Présent quand cette matière, avec cet enseignant, est enseignée en tronc
+   * commun : un seul cours pour plusieurs classes d'un même niveau. Les
+   * classes listées incluent celle qu'on regarde.
+   */
+  tronc_commun?: { id: number; nom: string; classes: { id: number; nom: string }[] } | null;
   statut: string;
 }
 
@@ -158,13 +164,20 @@ export interface ClasseMatierePayload {
   coefficient: number;
   quota_horaire?: number | null;
   groupe?: number;
+  /** Compétences évaluées imprimées sur le bulletin, séparées par « | ». */
+  competences?: string | null;
 }
 
 export interface Sequence {
   id: number;
   ordre: number;
   libelle: string;
+  /** Le personnel peut-il encore saisir des notes sur cette séquence ? */
   saisie_ouverte: boolean;
+  /** Les familles voient-elles les notes de cette séquence en ligne ? */
+  notes_publiees: boolean;
+  /** … et la moyenne/le rang qui vont avec ? Réglable à part. */
+  classement_publie: boolean;
 }
 
 export interface Trimestre {
@@ -299,6 +312,10 @@ export interface ClasseMatiereUpdatePayload {
   personnel_id?: number | null;
   coefficient?: number;
   quota_horaire?: number | null;
+  /** Compétences évaluées imprimées sur le bulletin, séparées par « | ». */
+  competences?: string | null;
+  /** Reporte les compétences sur les autres classes du tronc commun. */
+  propager_tronc_commun?: boolean;
 }
 
 export async function modifierAffectation(
@@ -345,6 +362,18 @@ export async function modifierSaisieSequence(id: number, saisieOuverte: boolean)
   const { data } = await http.patch<ApiResponse<Sequence>>(`/sequences/${id}/saisie`, {
     saisie_ouverte: saisieOuverte,
   });
+  return data.data;
+}
+
+/**
+ * Ce que les familles voient de la séquence. Les deux drapeaux se règlent
+ * séparément : on n'envoie que celui qui change.
+ */
+export async function modifierPublicationSequence(
+  id: number,
+  champs: { notes_publiees?: boolean; classement_publie?: boolean },
+): Promise<Sequence> {
+  const { data } = await http.patch<ApiResponse<Sequence>>(`/sequences/${id}/publication`, champs);
   return data.data;
 }
 

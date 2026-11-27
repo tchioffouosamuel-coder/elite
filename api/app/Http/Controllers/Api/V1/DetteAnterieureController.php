@@ -167,9 +167,9 @@ class DetteAnterieureController extends Controller
 
     /**
      * Efface le reliquat d'années antérieures de l'élève — geste distinct de
-     * `destroy()` : celui-ci ne retire qu'une dette isolée pas encore
-     * imputée, `oublier()` dédouane l'élève de tout reliquat déjà repris
-     * dans son dossier de l'année active.
+     * `destroy()` : celui-ci corrige une saisie en retirant UNE dette et ce
+     * qu'elle pèse dans le dossier, `oublier()` dédouane l'élève de tout
+     * reliquat de son dossier de l'année active, quelle qu'en soit l'origine.
      */
     public function oublier(Request $request, int $eleveId): JsonResponse
     {

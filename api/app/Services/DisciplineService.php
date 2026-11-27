@@ -51,7 +51,7 @@ class DisciplineService extends BaseService
      * ligne `AbsenceTrimestre` existe pour lui sur ce trimestre, elle prime
      * sur le calcul et le remplace intégralement — {@see sauvegarderEnLot()}.
      *
-     * @return Collection<int, array{eleve_id:int, nom_complet:string, unite:string, justifiees:float, non_justifiees:float, calculee:bool}>
+     * @return Collection<int, array{eleve_id:int, matricule:?string, nom_complet:string, unite:string, justifiees:float, non_justifiees:float, calculee:bool}>
      */
     public function grille(Classe $classe, Trimestre $trimestre): Collection
     {
@@ -62,6 +62,7 @@ class DisciplineService extends BaseService
 
             return $eleves->map(fn (Eleve $eleve) => [
                 'eleve_id' => $eleve->id,
+                'matricule' => $eleve->matricule,
                 'nom_complet' => $eleve->nom_complet,
                 'unite' => 'jours',
                 'justifiees' => (float) ($jours[$eleve->id]['jours_justifies'] ?? 0),
@@ -82,6 +83,7 @@ class DisciplineService extends BaseService
             if ($correction = $corrections->get($eleve->id)) {
                 return [
                     'eleve_id' => $eleve->id,
+                    'matricule' => $eleve->matricule,
                     'nom_complet' => $eleve->nom_complet,
                     'unite' => 'heures',
                     'justifiees' => (float) $correction->heures_justifiees,
@@ -94,6 +96,7 @@ class DisciplineService extends BaseService
 
             return [
                 'eleve_id' => $eleve->id,
+                'matricule' => $eleve->matricule,
                 'nom_complet' => $eleve->nom_complet,
                 'unite' => 'heures',
                 'justifiees' => (float) ($calcul['heures_justifiees'] ?? 0),

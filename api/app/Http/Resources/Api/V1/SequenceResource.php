@@ -14,6 +14,8 @@ class SequenceResource extends JsonResource
             'ordre' => $this->ordre,
             'libelle' => $this->libelle,
             'saisie_ouverte' => (bool) $this->saisie_ouverte,
+            'notes_publiees' => (bool) $this->notes_publiees,
+            'classement_publie' => (bool) $this->classement_publie,
         ];
     }
 }

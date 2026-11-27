@@ -20,6 +20,7 @@ class EmploiDuTempsService extends BaseService
         private readonly SmsService $sms,
         private readonly JustificationAbsenceService $justifications,
         private readonly CalendrierScolaireService $calendrier,
+        private readonly InfirmerieService $infirmerie,
     ) {}
 
     /**
@@ -484,6 +485,25 @@ class EmploiDuTempsService extends BaseService
                         $motif = $justificationParent->motif;
                         $remarque = trim('Justifiée par le parent'
                             . ($justificationParent->description ? ' — ' . $justificationParent->description : '')
+                            . ($remarque ? ' · ' . $remarque : ''));
+                    }
+                }
+
+                /*
+                 * À défaut, l'infirmerie : un élève reçu ce jour-là est un
+                 * malade dont l'école a elle-même la trace, pas un absent
+                 * « inconnu » qui pèsera sur son bulletin. Après la
+                 * justification du parent, qui doit rester consommée quand
+                 * elle existe, et toujours derrière un motif saisi par
+                 * l'enseignant.
+                 */
+                if ($ligne['statut'] === 'absent' && $motif === null) {
+                    $visite = $this->infirmerie->visiteDuJour($ligne['eleve_id'], $seance->date_seance->toDateString());
+
+                    if ($visite) {
+                        $motif = 'maladie';
+                        $remarque = trim("Passage à l'infirmerie"
+                            . ($visite->raison ? ' — ' . $visite->raison : '')
                             . ($remarque ? ' · ' . $remarque : ''));
                     }
                 }

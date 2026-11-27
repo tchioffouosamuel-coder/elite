@@ -3,6 +3,8 @@
 namespace App\Support\Pdf;
 
 use App\Models\Appreciation;
+use App\Models\Setting;
+use App\Services\SettingsCatalog;
 use App\Services\VisaComposeService;
 use App\Support\LangueDocument;
 use App\Support\LibelleTrimestre;
@@ -63,10 +65,31 @@ class BulletinPrimaireGenerator
     {
         $this->anglaisDAbord = LangueDocument::anglaisDAbord($donnees['classe']);
 
+        /*
+         * Décor réservé à la maternelle (mode « appréciation ») : c'est elle
+         * qui remettait des bulletins illustrés. Le cadre est posé en fond de
+         * page plutôt qu'inséré dans le flux — la grille est déjà faite de
+         * tableaux imbriqués, l'emballer dans un cadre de plus l'aurait
+         * fragilisée pour rien.
+         */
+        $this->decor = ($donnees['mode'] ?? 'note') === 'appreciation'
+            ? DecorMaternelle::chemin(Setting::get(
+                $donnees['school']->id,
+                'decor_bulletin_maternelle',
+                SettingsCatalog::default('decor_bulletin_maternelle'),
+            ))
+            : null;
+
+        // Les bandes latérales vivent dans la marge : sans ce retrait, le
+        // tableau de notes leur passerait par-dessus.
+        $margeLaterale = $this->decor !== null ? DecorMaternelle::margeLateraleMm() : 10;
+
         $mpdf = MpdfFactory::make([
             'orientation' => 'P',
-            'margin_top' => 6,
+            'margin_top' => $this->decor !== null ? 10 : 6,
             'margin_bottom' => 6,
+            'margin_left' => $margeLaterale,
+            'margin_right' => $margeLaterale,
         ], $donnees['school']);
         $mpdf->SetTitle('Bulletins '.$donnees['classe']->nom.' — '.LibelleTrimestre::fr($donnees['trimestre']));
 
@@ -74,6 +97,9 @@ class BulletinPrimaireGenerator
 
         return $mpdf->Output('', Destination::STRING_RETURN);
     }
+
+    /** Chemin du cadre décoratif de la maternelle, nul hors maternelle ou si le thème est « aucun ». */
+    private ?string $decor = null;
 
     private function html(array $donnees): string
     {
@@ -107,7 +133,7 @@ class BulletinPrimaireGenerator
 
     private function styles(): string
     {
-        return '<style>'.$this->stylesBase()
+        return '<style>'.DecorMaternelle::css($this->decor).$this->stylesBase()
             // Accent violet propre à ce bulletin, à la place de l'accent
             // partagé par les autres documents (cf. const VIOLET).
             // Le titre anglais garde la taille/graisse du titre français

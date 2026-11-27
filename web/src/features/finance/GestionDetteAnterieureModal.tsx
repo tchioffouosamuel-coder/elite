@@ -79,10 +79,17 @@ export function GestionDetteAnterieureModal({ eleveId, eleveNom, resteDette = 0,
     }
   }
 
+  /**
+   * Corrige une saisie en retirant UNE dette : le reliquat du dossier perd
+   * d'autant, les autres dettes de l'élève restent dues — à la différence
+   * d'« Effacer la dette restante », qui les emporte toutes.
+   */
   const retirer = async (dette: DetteAnterieure) => {
     const ok = await confirmer({
       titre: 'Supprimer cette dette ?',
-      message: `${francs(dette.montant)} seront retirés du reliquat de ${eleveNom}.`,
+      message: dette.imputee
+        ? `${francs(dette.montant)} seront retirés du reliquat de ${eleveNom}, déjà repris dans son dossier. Les autres dettes et les paiements déjà enregistrés ne changent pas.`
+        : `${francs(dette.montant)} seront retirés du reliquat de ${eleveNom}.`,
       action: 'Supprimer',
     })
     if (!ok) return
@@ -138,7 +145,7 @@ export function GestionDetteAnterieureModal({ eleveId, eleveNom, resteDette = 0,
                     <Pencil className="h-4 w-4" />
                   </button>
                 )}
-                {!dette.imputee && can('dettes_anterieures.delete') && (
+                {can('dettes_anterieures.delete') && (
                   <button type="button" title="Supprimer la dette" disabled={submitting} onClick={() => retirer(dette)} className="rounded-lg p-2 text-navy-300 hover:bg-red-50 hover:text-red-500">
                     <Trash2 className="h-4 w-4" />
                   </button>

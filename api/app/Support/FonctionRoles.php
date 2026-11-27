@@ -60,6 +60,29 @@ class FonctionRoles
         'secretaire' => 'econome',
         'secretary' => 'econome',
         'secretaire comptable' => 'econome',
+        /*
+         * L'assistant(e) de direction seconde la direction sur
+         * l'administratif et le suivi de la scolarité, sans en porter
+         * l'autorité : on lui donne le groupe de l'économe/secrétaire
+         * (`finance.view` compris) plutôt que celui de la direction, qui
+         * ouvrirait le paramétrage de l'établissement.
+         *
+         * Surtout, la fonction n'est PAS dans `Perimetre::ROLES_BORNES` : son
+         * titulaire voit toutes les classes de ses écoles accessibles. C'est
+         * ce qui distingue le poste d'un enseignant, borné à ses classes où
+         * qu'il aille — y compris quand la même personne exerce les deux, cas
+         * d'une assistante de direction des trois écoles qui enseigne aussi.
+         * Son enseignement ne dépend pas de l'étiquette : la saisie des notes
+         * et l'appel passent par le titulariat
+         * ({@see \App\Services\NotePrimaireService::estEnseignantAssigne()}).
+         */
+        'assistant de direction' => 'econome',
+        'assistante de direction' => 'econome',
+        'assistant du directeur' => 'econome',
+        'assistante du directeur' => 'econome',
+        'assistant administratif' => 'econome',
+        'assistante administrative' => 'econome',
+        'administrative assistant' => 'econome',
         'vendeur' => 'vendeur',
         'vendeuse' => 'vendeur',
         'caissier' => 'vendeur',

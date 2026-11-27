@@ -65,6 +65,8 @@ export interface EnfantDossier {
   adresse: string | null;
   photo_url: string | null;
   photo_tenue_url: string | null;
+  /** L'école laisse-t-elle la famille déposer la photo ? Faux par défaut, et dès qu'une photo existe. */
+  photo_modifiable: boolean;
   redoublant: boolean;
   statut: string;
   classe: { id: number; nom: string; sous_systeme: string | null } | null;
@@ -349,6 +351,21 @@ export interface NoteSequenceValeur {
 }
 
 /** Une matière (secondaire) ou une compétence (primaire/maternelle) — jamais de rang ni de moyenne de classe par matière. */
+/** Volets d'évaluation du primaire ; le libellé est traduit côté client. */
+export type CodeVolet = "oral" | "ecrit" | "savoir_etre" | "pratique";
+
+/**
+ * Détail d'un volet dans une compétence du primaire : son barème dans cette
+ * classe, et sa note sur chaque séquence affichée. Présent uniquement pour
+ * les compétences notées (`mode: "note"`) — la maternelle apprécie, elle ne
+ * chiffre pas.
+ */
+export interface VoletNotesEnfant {
+  code: CodeVolet;
+  bareme: number | null;
+  notes: { sequence_id: number; valeur: number | null }[];
+}
+
 export interface MatiereNotesEnfant {
   matiere_id?: number;
   competence_id?: number;
@@ -359,6 +376,8 @@ export interface MatiereNotesEnfant {
   mode?: "note" | "appreciation";
   bareme?: number | null;
   notes: NoteSequenceValeur[];
+  /** Primaire seulement : oral/écrit/savoir-être/pratique derrière le total. */
+  volets?: VoletNotesEnfant[];
   tendance: TendanceNote;
 }
 

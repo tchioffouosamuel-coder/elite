@@ -3,6 +3,7 @@
 namespace App\Support\Pdf\Concerns;
 
 use App\Models\School;
+use App\Models\Setting;
 use App\Services\VisaComposeService;
 use App\Support\LangueDocument;
 use App\Support\Pdf\EnTeteHtml;
@@ -243,6 +244,54 @@ trait RenduDocument
             .'<td style="width:40%;"><div class="lh-1">'.$this->texteEnTete($school->header_fr, $school->name).'</div></td>'
             .'<td style="width:20%;">'.$celluleLogo.'</td>'
             .'<td style="width:40%;"><div class="lh-1">'.$this->texteEnTete($school->header_en, $school->name).'</div></td>'
-            .'</tr></table>';
+            .'</tr>'
+            .$this->bandeauLegal($school)
+            .'</table>';
+    }
+
+    /**
+     * Bande sous les trois colonnes : l'arrêté/autorisation d'ouverture, puis
+     * l'adresse et les contacts — ce que le papier à en-tête de
+     * l'établissement porte en pied de bloc, sur toute la largeur.
+     *
+     * Ces données existaient déjà (réglages `numero_arrete_ouverture` /
+     * `numero_autorisation_ouverture`, colonnes `address`/`phone`/`email`)
+     * mais n'étaient imprimées nulle part : les documents générés étaient
+     * donc moins complets que le papier qu'ils remplacent.
+     *
+     * Rien à afficher si rien n'est renseigné — pas de ligne vide, et aucun
+     * changement pour un établissement qui n'a pas saisi ces champs.
+     */
+    protected function bandeauLegal(School $school): string
+    {
+        $lignes = [];
+
+        // Un établissement du secondaire a une « autorisation d'ouverture »,
+        // une école de base un « arrêté de création » : on prend celui qui est
+        // renseigné plutôt que de présumer du type.
+        $ouverture = trim((string) (
+            Setting::get($school->id, 'numero_arrete_ouverture')
+            ?: Setting::get($school->id, 'numero_autorisation_ouverture')
+        ));
+        if ($ouverture !== '') {
+            $lignes[] = '<b>'.$this->e($ouverture).'</b>';
+        }
+
+        $contacts = array_values(array_filter([
+            trim((string) $school->address),
+            $school->phone ? 'Tél. '.trim((string) $school->phone) : '',
+            trim((string) $school->email),
+        ], fn (string $part) => $part !== ''));
+        if ($contacts !== []) {
+            $lignes[] = $this->e(implode(' — ', $contacts));
+        }
+
+        if ($lignes === []) {
+            return '';
+        }
+
+        return '<tr><td colspan="3" style="padding-top:1mm;font-size:2.2mm;line-height:1.3;">'
+            .implode('<br>', $lignes)
+            .'</td></tr>';
     }
 }

@@ -26,7 +26,8 @@ async function session(enseignant, viewport = { width: 1280, height: 900 }) {
   const trimestres = [1, 2, 3].map((id) => ({ id, annee_scolaire_id: 1, annee_active: true,
     ordre: id, libelle: `Trimestre ${id}`, is_active: id === 1,
     sequences: [1, 2].map((ordre) => ({ id: (id - 1) * 2 + ordre, trimestre_id: id,
-      ordre, libelle: `Sequence ${(id - 1) * 2 + ordre}`, saisie_ouverte: ordre === 1 })) }))
+      ordre, libelle: `Sequence ${(id - 1) * 2 + ordre}`, saisie_ouverte: ordre === 1,
+      notes_publiees: true, classement_publie: true })) }))
   const writes = []
   await page.route('**/api/v1/**', async (route) => {
     const req = route.request()
@@ -46,6 +47,14 @@ async function session(enseignant, viewport = { width: 1280, height: 900 }) {
       const id = Number(path.split('/')[2])
       const sequence = trimestres.flatMap((tr) => tr.sequences).find((seq) => seq.id === id)
       sequence.saisie_ouverte = req.postDataJSON().saisie_ouverte
+      writes.push({ path, body: req.postDataJSON() })
+      data = sequence
+    } else if (/^\/sequences\/\d+\/publication$/.test(path) && req.method() === 'PATCH') {
+      // Publication aux familles : notes et classement, réglés séparément —
+      // la requête ne porte que le drapeau qui change.
+      const id = Number(path.split('/')[2])
+      const sequence = trimestres.flatMap((tr) => tr.sequences).find((seq) => seq.id === id)
+      Object.assign(sequence, req.postDataJSON())
       writes.push({ path, body: req.postDataJSON() })
       data = sequence
     } else if (path === '/classe-matieres/3/notes') {
@@ -71,7 +80,8 @@ try {
     await page.goto(`${base}/#/remplissage`)
     const switches = page.getByRole('switch')
     await switches.last().waitFor()
-    assert.equal(await switches.count(), 6)
+    // Trois interrupteurs par séquence : saisie, notes en ligne, moyenne/rang.
+    assert.equal(await switches.count(), 18)
     const first = page.getByRole('switch', { name: 'Séquence 1', exact: true })
     assert.equal(await first.isChecked(), true)
     await first.click()
@@ -87,6 +97,27 @@ try {
       return !input.disabled && input.checked
     })
     assert.equal(await first.isChecked(), true)
+
+    // Publication aux familles : chaque drapeau part seul, et fermer les
+    // notes ne touche pas la saisie, qui vient d'être rouverte.
+    const notesEnLigne = page.getByRole('switch', { name: 'Notes en ligne — séquence 1', exact: true })
+    assert.equal(await notesEnLigne.isChecked(), true)
+    await notesEnLigne.click()
+    await page.waitForFunction(() => {
+      const inputs = document.querySelectorAll('[role="switch"]')
+      return !inputs[1].disabled && !inputs[1].checked
+    })
+    assert.deepEqual(admin.writes.at(-1).body, { notes_publiees: false })
+    assert.equal(await first.isChecked(), true)
+
+    const moyenneRang = page.getByRole('switch', { name: 'Moyenne et rang — séquence 1', exact: true })
+    await moyenneRang.click()
+    await page.waitForFunction(() => {
+      const inputs = document.querySelectorAll('[role="switch"]')
+      return !inputs[2].disabled && !inputs[2].checked
+    })
+    assert.deepEqual(admin.writes.at(-1).body, { classement_publie: false })
+
     await noOverflow(page)
     await page.screenshot({ path: join(artifacts, `admin-${width}.png`), fullPage: true })
     assert.deepEqual(admin.errors, [])

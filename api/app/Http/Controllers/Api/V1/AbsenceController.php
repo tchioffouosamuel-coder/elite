@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api\V1;
 
 use App\Exports\AbsenceModeleClassesExport;
 use App\Exports\AbsenceModeleExport;
+use App\Exports\AbsenceReleveExport;
 use App\Helpers\ApiResponse;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\BulkSaveAbsencesRequest;
@@ -159,6 +160,32 @@ class AbsenceController extends Controller
         }
 
         return ApiResponse::success($result, "{$result['imported']} correction(s) importée(s) sur {$result['classes']} classe(s).");
+    }
+
+    /**
+     * Relevé d'assiduité de la classe en tableur — l'état réel, à distinguer
+     * de {@see modele()} qui ne produit qu'un gabarit vide à remplir.
+     *
+     * Ouvert à tous les niveaux, contrairement au couple modèle/import :
+     * exporter ce que les appels ont produit a du sens au primaire et en
+     * maternelle, alors que réimporter des journées y entrerait en conflit
+     * avec le calcul (cf. {@see \App\Services\DisciplineService::grille()}).
+     */
+    public function excel(Request $request, int $classeId): BinaryFileResponse
+    {
+        $classe = Classe::forSchool(Tenant::schoolIds())->with('school')->findOrFail($classeId);
+        $trimestre = Trimestre::whereHas(
+            'anneeScolaire',
+            fn ($q) => $q->whereIn('school_id', Tenant::schoolIds())
+        )->findOrFail($request->integer('trimestre_id'));
+
+        $lignes = $this->service->grille($classe, $trimestre);
+        $unite = $classe->school->estSecondaire() ? 'heures' : 'jours';
+
+        return Excel::download(
+            new AbsenceReleveExport($lignes, $classe->nom, $unite),
+            'assiduite-'.Str::slug($classe->nom).'-'.Str::slug($trimestre->libelle).'.xlsx',
+        );
     }
 
     public function bilan(Request $request, int $classeId): JsonResponse

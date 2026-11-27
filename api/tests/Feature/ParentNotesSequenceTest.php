@@ -7,8 +7,10 @@ use App\Models\Classe;
 use App\Models\ClasseMatiere;
 use App\Models\DossierScolarite;
 use App\Models\Eleve;
+use App\Models\FonctionReferentiel;
 use App\Models\Matiere;
 use App\Models\Note;
+use App\Models\Personnel;
 use App\Models\Preinscription;
 use App\Models\School;
 use App\Models\Sequence;
@@ -277,6 +279,124 @@ class ParentNotesSequenceTest extends TestCase
             ->assertJsonPath('data.sequences.0.moyenne', 12)
             ->assertJsonPath('data.sequences.0.rang', null)
             ->assertJsonPath('data.sequences.0.effectif_classe', null);
+    }
+
+    /*
+     * Publication par séquence (demande de la direction) : deux boutons
+     * distincts, l'un pour les notes, l'autre pour le classement.
+     */
+
+    public function test_par_defaut_une_sequence_est_publiee(): void
+    {
+        $this->assertTrue($this->sequence1->fresh()->notes_publiees);
+        $this->assertTrue($this->sequence1->fresh()->classement_publie);
+    }
+
+    public function test_une_sequence_non_publiee_disparait_de_la_grille_du_parent(): void
+    {
+        Note::create(['eleve_id' => $this->eleve->id, 'classe_matiere_id' => $this->maths->id, 'sequence_id' => $this->sequence1->id, 'valeur' => 10]);
+        Note::create(['eleve_id' => $this->eleve->id, 'classe_matiere_id' => $this->maths->id, 'sequence_id' => $this->sequence2->id, 'valeur' => 16]);
+        $this->sequence2->update(['notes_publiees' => false]);
+
+        $reponse = $this->actingAs($this->userParent, 'sanctum')
+            ->getJson("/api/v1/parent/enfants/{$this->eleve->id}/notes")
+            ->assertOk();
+
+        $this->assertSame([$this->sequence1->id], array_column($reponse->json('data.sequences'), 'id'));
+        $this->assertCount(1, $reponse->json('data.matieres.0.notes'));
+        // Plus de séquence 2 : plus de comparaison possible, donc plus de tendance.
+        $this->assertNull($reponse->json('data.matieres.0.tendance'));
+    }
+
+    /** Retenir le classement sans retenir les notes : le cas d'usage courant. */
+    public function test_le_classement_se_retire_sans_toucher_aux_notes(): void
+    {
+        $this->preinscrire($this->eleve);
+        Note::create(['eleve_id' => $this->eleve->id, 'classe_matiere_id' => $this->maths->id, 'sequence_id' => $this->sequence1->id, 'valeur' => 12]);
+        $this->sequence1->update(['classement_publie' => false]);
+
+        $reponse = $this->actingAs($this->userParent, 'sanctum')
+            ->getJson("/api/v1/parent/enfants/{$this->eleve->id}/notes")
+            ->assertOk();
+
+        $this->assertSame(12.0, (float) $reponse->json('data.matieres.0.notes.0.valeur'));
+        $this->assertFalse($reponse->json('data.sequences.0.intermediaire'));
+        $this->assertNull($reponse->json('data.sequences.0.moyenne'));
+        $this->assertNull($reponse->json('data.sequences.0.rang'));
+    }
+
+    public function test_publier_une_sequence_est_refuse_a_un_enseignant(): void
+    {
+        $enseignant = $this->enseignant();
+
+        $this->actingAs($enseignant, 'sanctum')
+            ->patchJson("/api/v1/sequences/{$this->sequence1->id}/publication", ['notes_publiees' => false])
+            ->assertStatus(403);
+
+        $this->assertTrue($this->sequence1->fresh()->notes_publiees);
+    }
+
+    public function test_la_direction_bascule_chaque_drapeau_separement(): void
+    {
+        $direction = $this->direction();
+
+        $this->actingAs($direction, 'sanctum')
+            ->patchJson("/api/v1/sequences/{$this->sequence1->id}/publication", ['classement_publie' => false])
+            ->assertOk()
+            ->assertJsonPath('data.notes_publiees', true)
+            ->assertJsonPath('data.classement_publie', false);
+
+        $this->assertTrue($this->sequence1->fresh()->notes_publiees);
+        $this->assertFalse($this->sequence1->fresh()->classement_publie);
+    }
+
+    public function test_une_requete_de_publication_vide_est_refusee(): void
+    {
+        $this->actingAs($this->direction(), 'sanctum')
+            ->patchJson("/api/v1/sequences/{$this->sequence1->id}/publication", [])
+            ->assertStatus(422);
+    }
+
+    /** La publication ne touche pas la saisie : fermer l'une n'ouvre ni ne ferme l'autre. */
+    public function test_publication_et_saisie_restent_independantes(): void
+    {
+        $this->sequence1->update(['saisie_ouverte' => false]);
+
+        $this->actingAs($this->direction(), 'sanctum')
+            ->patchJson("/api/v1/sequences/{$this->sequence1->id}/publication", ['notes_publiees' => true])
+            ->assertOk();
+
+        $this->assertFalse($this->sequence1->fresh()->saisie_ouverte);
+        $this->assertTrue($this->sequence1->fresh()->notes_publiees);
+    }
+
+    private function direction(): User
+    {
+        $user = User::create([
+            'name' => 'Direction', 'email' => 'direction'.uniqid().'@test.local', 'password' => 'password',
+            'school_id' => $this->school->id, 'is_active' => true,
+        ]);
+        Permission::firstOrCreate(['name' => 'trimestres.update', 'guard_name' => 'web']);
+        $user->givePermissionTo('trimestres.update');
+
+        return $user;
+    }
+
+    private function enseignant(): User
+    {
+        $fonction = FonctionReferentiel::create(['school_id' => $this->school->id, 'label_fr' => 'Enseignant']);
+        $user = User::create([
+            'name' => 'Prof', 'email' => 'prof'.uniqid().'@test.local', 'password' => 'password',
+            'school_id' => $this->school->id, 'is_active' => true,
+        ]);
+        Permission::firstOrCreate(['name' => 'trimestres.update', 'guard_name' => 'web']);
+        $user->givePermissionTo('trimestres.update');
+        Personnel::create([
+            'school_id' => $this->school->id, 'user_id' => $user->id, 'fonction_id' => $fonction->id,
+            'nom_complet' => 'Prof de test', 'sexe' => 'M', 'statut' => 'actif',
+        ]);
+
+        return $user->fresh();
     }
 
     private function preinscrire(Eleve $eleve): Eleve

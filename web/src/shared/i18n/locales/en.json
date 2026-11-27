@@ -873,6 +873,13 @@
     "sequence_numero": "Sequence {{numero}}",
     "ouverte": "Open",
     "fermee": "Closed",
+    "publication_familles": "Visible to families",
+    "notes_en_ligne": "Online marks",
+    "moyenne_rang": "Average and rank",
+    "notes_en_ligne_sequence": "Online marks — sequence {{numero}}",
+    "moyenne_rang_sequence": "Average and rank — sequence {{numero}}",
+    "visible": "Visible",
+    "masquee": "Hidden",
     "title": "Grades",
     "sequence": "Sequence",
     "valeur": "Grade / 20",
@@ -911,7 +918,12 @@
     "rang_valeur": "{{rang}}/{{effectif}}",
     "rang_premier": "1/{{effectif}}",
     "bloque_titre": "Grades unavailable",
-    "bloque_message": "A balance of {{montant}} is still owed. Settle it at the school's cash desk to view sequence grades."
+    "bloque_message": "A balance of {{montant}} is still owed. Settle it at the school's cash desk to view sequence grades.",
+    "detail_volets": "Mark breakdown",
+    "volet_oral": "Oral",
+    "volet_ecrit": "Written",
+    "volet_savoir_etre": "Attitude",
+    "volet_pratique": "Practical"
   },
   "avis": {
     "title": "Feedback space",

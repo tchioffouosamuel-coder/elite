@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\InventaireArticle;
+use App\Models\Presence;
 use App\Models\VisiteInfirmerie;
 use App\Models\VisiteInfirmerieMateriel;
 use Illuminate\Support\Facades\DB;
@@ -28,6 +29,7 @@ class InfirmerieService
             $this->synchroniserMateriels($visite, $materiels);
             $visite->malaises()->sync($malaiseIds);
             $this->recalculerCout($visite);
+            $this->justifierAbsencesDuJour($visite);
 
             return $visite;
         });
@@ -48,6 +50,8 @@ class InfirmerieService
             $this->synchroniserMateriels($visite, $materiels);
             $visite->malaises()->sync($malaiseIds);
             $this->recalculerCout($visite);
+            // La date a pu changer : on requalifie sur la nouvelle journée.
+            $this->justifierAbsencesDuJour($visite);
 
             return $visite;
         });
@@ -86,6 +90,58 @@ class InfirmerieService
 
             $article->decrement('quantite', min($quantite, $article->quantite));
         }
+    }
+
+    /**
+     * Visite enregistrée pour cet élève ce jour-là, s'il y en a une.
+     *
+     * Consultée à l'appel ({@see \App\Services\EmploiDuTempsService::enregistrerAppel()})
+     * : un élève passé à l'infirmerie et porté absent en classe n'est pas un
+     * absent « inconnu », c'est un malade dont l'école elle-même a la trace.
+     *
+     * La visite est lue directement plutôt que recopiée en justification :
+     * une justification appartient à un parent (`tuteur_id` obligatoire), et
+     * l'infirmerie n'en est pas un. C'est la visite qui fait foi.
+     */
+    public function visiteDuJour(int $eleveId, string $date): ?VisiteInfirmerie
+    {
+        return VisiteInfirmerie::where('eleve_id', $eleveId)
+            ->whereDate('date_visite', $date)
+            ->latest('date_visite')
+            ->first();
+    }
+
+    /**
+     * Requalifie en maladie les absences déjà pointées ce jour-là pour
+     * l'élève de cette visite — le cas courant : l'élève quitte le cours pour
+     * l'infirmerie, l'enseignant le porte absent à l'heure suivante, et
+     * l'infirmière saisit la visite après coup.
+     *
+     * Seules les absences encore inexpliquées sont touchées (`motif` vide ou
+     * « inconnu ») : un motif saisi par un adulte — permission, raison
+     * scolaire — est une décision qu'on n'écrase pas.
+     *
+     * @return int nombre de pointages requalifiés
+     */
+    public function justifierAbsencesDuJour(VisiteInfirmerie $visite): int
+    {
+        $pointages = Presence::where('eleve_id', $visite->eleve_id)
+            ->where('statut', 'absent')
+            ->where(fn ($q) => $q->whereNull('motif')->orWhere('motif', 'inconnu'))
+            ->whereHas('seance', fn ($q) => $q->whereDate('date_seance', $visite->date_visite->toDateString()))
+            ->get();
+
+        foreach ($pointages as $pointage) {
+            $pointage->update([
+                'motif' => 'maladie',
+                'justifie' => true,
+                'remarque' => trim("Passage à l'infirmerie"
+                    .($visite->raison ? ' — '.$visite->raison : '')
+                    .($pointage->remarque ? ' · '.$pointage->remarque : '')),
+            ]);
+        }
+
+        return $pointages->count();
     }
 
     /** Remet en stock le matériel consommé par cette visite avant de la modifier ou de la supprimer. */

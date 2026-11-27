@@ -5,6 +5,8 @@ namespace Tests\Feature;
 use App\Models\AnneeScolaire;
 use App\Models\Classe;
 use App\Models\DetteAnterieure;
+use App\Models\DossierFraisAnnexe;
+use App\Models\DossierScolarite;
 use App\Models\Eleve;
 use App\Models\GrilleFrais;
 use App\Models\School;
@@ -121,5 +123,112 @@ class CaisseCorrectionsTest extends TestCase
 
         $this->assertSame(15000, $corrigee->montant);
         $this->assertSame('Précision du motif', $corrigee->motif);
+    }
+
+    public function test_retirer_une_dette_imputee_defait_le_report_dette(): void
+    {
+        $eleve = $this->eleve();
+        $dossier = $this->service()->dossier($eleve, $this->annee);
+        $gardee = $this->service()->enregistrerDetteAnterieure($eleve, 58500, 'Report scolarité', null);
+        $saisieEnDouble = $this->service()->enregistrerDetteAnterieure($eleve, 4500, 'Report scolarité', null);
+
+        $this->service()->supprimerDetteAnterieure($saisieEnDouble);
+
+        // La dette en double disparaît, l'autre reste due : c'est tout
+        // l'intérêt de ce geste face à `oublierDetteAnterieure()`, qui
+        // effacerait les deux.
+        $this->assertNull(DetteAnterieure::find($saisieEnDouble->id));
+        $this->assertNotNull(DetteAnterieure::find($gardee->id));
+        $this->assertSame(58500, $dossier->fresh()->report_dette);
+    }
+
+    public function test_retirer_une_dette_deja_reglee_echoue(): void
+    {
+        $eleve = $this->eleve();
+        $dossier = $this->service()->dossier($eleve, $this->annee);
+        $dette = $this->service()->enregistrerDetteAnterieure($eleve, 50000, null, null);
+        $this->service()->encaisser($dossier->fresh(), [
+            'montant' => 30000,
+            'lignes' => [['affectation' => 'report_dette', 'montant' => 30000]],
+        ]);
+
+        $this->expectExceptionMessage('déjà été réglé');
+        $this->service()->supprimerDetteAnterieure($dette->fresh());
+    }
+
+    public function test_retirer_une_dette_non_imputee_ne_touche_aucun_dossier(): void
+    {
+        $eleve = $this->eleve();
+        $dossier = $this->service()->dossier($eleve, $this->annee);
+        $dette = DetteAnterieure::create([
+            'school_id' => $this->school->id, 'eleve_id' => $eleve->id, 'montant' => 10000,
+        ]);
+
+        $this->service()->supprimerDetteAnterieure($dette);
+
+        $this->assertNull(DetteAnterieure::find($dette->id));
+        $this->assertSame(0, $dossier->fresh()->report_dette);
+    }
+
+    /**
+     * Le cas des élèves repris par import : leur dossier naît d'une
+     * préinscription, qui déplace aussitôt le reliquat de `report_dette`
+     * vers une ligne de frais annexe « Dette antérieure ». C'est là que la
+     * correction doit aller chercher l'argent.
+     */
+    public function test_corriger_une_dette_reprise_en_frais_annexe_ajuste_la_bonne_ligne(): void
+    {
+        $eleve = $this->eleve();
+        $dette = $this->service()->enregistrerDetteAnterieure($eleve, 58500, 'Report scolarité', null);
+        $dossier = $this->convertirReliquatEnFraisAnnexe($this->service()->dossier($eleve, $this->annee));
+
+        $this->service()->modifierDetteAnterieure($dette->fresh(), 50000, 'Report scolarité');
+
+        $this->assertSame(0, $dossier->fresh()->report_dette);
+        $this->assertSame(50000, (int) $this->ligneDetteAnterieure($dossier)->montant);
+        $this->assertSame(50000, $dossier->fresh()->dette_anterieure_restante);
+    }
+
+    public function test_retirer_une_dette_reprise_en_frais_annexe_allege_la_bonne_ligne(): void
+    {
+        $eleve = $this->eleve();
+        $gardee = $this->service()->enregistrerDetteAnterieure($eleve, 58500, 'Report scolarité', null);
+        $saisieEnDouble = $this->service()->enregistrerDetteAnterieure($eleve, 4500, 'Report scolarité', null);
+        $dossier = $this->convertirReliquatEnFraisAnnexe($this->service()->dossier($eleve, $this->annee));
+
+        $this->assertSame(63000, (int) $this->ligneDetteAnterieure($dossier)->montant);
+
+        // `fresh()` : c'est l'ouverture du dossier qui vient d'imputer les
+        // deux dettes, par un update de masse que les modèles en mémoire
+        // n'ont pas vu passer — le contrôleur, lui, recharge toujours.
+        $this->service()->supprimerDetteAnterieure($saisieEnDouble->fresh());
+
+        $this->assertNotNull(DetteAnterieure::find($gardee->id));
+        $this->assertSame(58500, (int) $this->ligneDetteAnterieure($dossier)->montant);
+    }
+
+    /**
+     * Reproduit l'état que laisse `PreinscriptionService::valider()` sur le
+     * dossier d'un élève repris par import, sans monter toute une
+     * préinscription : le reliquat passe en ligne de frais annexe et
+     * `report_dette` retombe à zéro.
+     */
+    private function convertirReliquatEnFraisAnnexe(DossierScolarite $dossier): DossierScolarite
+    {
+        $dossier->fraisAnnexes()->create([
+            'frais_annexe_id' => null,
+            'libelle' => 'Dette antérieure',
+            'montant' => $dossier->report_dette,
+        ]);
+        $dossier->update(['report_dette' => 0]);
+
+        return $dossier->fresh();
+    }
+
+    private function ligneDetteAnterieure(DossierScolarite $dossier): DossierFraisAnnexe
+    {
+        return DossierFraisAnnexe::where('dossier_scolarite_id', $dossier->id)
+            ->where('libelle', 'Dette antérieure')
+            ->firstOrFail();
     }
 }

@@ -937,6 +937,9 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             Route::post('trimestres', [TrimestreController::class, 'store'])->name('trimestres.store')->middleware('permission:trimestres.create');
             Route::put('trimestres/{id}', [TrimestreController::class, 'update'])->name('trimestres.update')->middleware('permission:trimestres.update');
             Route::patch('sequences/{id}/saisie', [SequenceController::class, 'saisie'])->name('sequences.saisie')->middleware('permission:trimestres.update');
+            // Ce que les familles voient de la séquence (notes, classement) —
+            // distinct de l'ouverture de la saisie ci-dessus, même privilège.
+            Route::patch('sequences/{id}/publication', [SequenceController::class, 'publication'])->name('sequences.publication')->middleware('permission:trimestres.update');
             Route::post('trimestres/{id}/activer', [TrimestreController::class, 'activate'])->name('trimestres.activate')->middleware('permission:trimestres.activer');
             Route::post('trimestres/{id}/generer-seances', [TrimestreController::class, 'genererSeances'])->name('trimestres.generer-seances')->middleware('permission:trimestres.seances');
             Route::post('trimestres/{id}/supprimer-seances', [TrimestreController::class, 'supprimerSeances'])->name('trimestres.supprimer-seances')->middleware('permission:trimestres.seances');
@@ -1132,6 +1135,8 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
             Route::middleware('permission:discipline.view')->group(function () {
                 Route::get('classes/{classeId}/absences', [AbsenceController::class, 'index'])->name('absences.index');
                 Route::get('classes/{classeId}/absences/modele', [AbsenceController::class, 'modele'])->name('absences.modele');
+                // Relevé réel, tous niveaux — le modèle ci-dessus ne vaut que pour l'import du secondaire.
+                Route::get('classes/{classeId}/absences/excel', [AbsenceController::class, 'excel'])->name('absences.excel');
                 Route::get('classes/{classeId}/bilan-disciplinaire', [AbsenceController::class, 'bilan'])->name('absences.bilan');
                 Route::get('classes/{classeId}/frequentation', [AbsenceController::class, 'frequentation'])->name('absences.frequentation');
                 Route::get('classes/{classeId}/bilan-disciplinaire/pdf', [AbsenceController::class, 'bilanPdf'])->name('absences.bilan.pdf');

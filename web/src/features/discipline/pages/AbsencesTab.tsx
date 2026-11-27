@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
-import { FileDown } from 'lucide-react'
+import { FileDown, FileSpreadsheet } from 'lucide-react'
 import { fetchTrimestres } from '@/features/pedagogie/api'
 import { fetchAbsences, sauvegarderAbsences, fetchBilanDisciplinaire, type AbsenceCellule } from '@/features/discipline/api'
 import { estSecondaire, type TypeEcole } from '@/shared/lib/ecole'
@@ -138,22 +138,39 @@ export function AbsencesTab({ classeId, ecoleType }: { classeId: number; ecoleTy
               modeleUrl={`classes/${classeId}/absences/modele`}
               colonnes={COLONNES_IMPORT_ABSENCES}
               nomFichier={`absences-${classeId}`}
-              // Pas d'export pour l'assiduité (point 18) : seulement le
-              // modèle vierge et l'import, cf. AbsenceController côté API.
+              // L'export ne passe pas par cette barre : il vaut pour tous les
+              // niveaux et ne demande pas le droit de modifier, alors que
+              // modèle et import restent réservés au secondaire et à qui
+              // corrige. Il a donc son propre bouton ci-dessous.
               peutExporter={false}
               extraFields={{ trimestre_id: Number(trimestreId) }}
               onImported={() => void refetch()}
             />
           )}
           {trimestreId && (
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => ouvrirDocument(`/classes/${classeId}/bilan-disciplinaire/pdf`, { trimestre_id: Number(trimestreId) })}
-            >
-              <FileDown className="h-3.5 w-3.5" />
-              {t('export.pdf')}
-            </Button>
+            <>
+              {/*
+                Relevé réel de l'assiduité, en heures au secondaire et en
+                journées au primaire/maternelle — distinct du modèle vierge
+                de la barre d'import.
+              */}
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => ouvrirDocument(`/classes/${classeId}/absences/excel`, { trimestre_id: Number(trimestreId) })}
+              >
+                <FileSpreadsheet className="h-3.5 w-3.5" />
+                {t('export.excel')}
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => ouvrirDocument(`/classes/${classeId}/bilan-disciplinaire/pdf`, { trimestre_id: Number(trimestreId) })}
+              >
+                <FileDown className="h-3.5 w-3.5" />
+                {t('export.pdf')}
+              </Button>
+            </>
           )}
         </div>
       </div>

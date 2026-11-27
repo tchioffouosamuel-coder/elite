@@ -80,7 +80,10 @@ class EleveEspaceController extends Controller
     {
         $e = EleveAccess::assertMoi($request->user());
 
-        return $this->notesController->index($request, $e->id);
+        // Même visibilité que pour sa famille : une séquence non publiée
+        // n'apparaît pas non plus dans son propre portail, sans quoi la
+        // retenir côté parents ne retiendrait rien.
+        return $this->notesController->index($request, $e->id, publieesSeulement: true);
     }
 
     /** Emploi du temps de la classe de l'élève connecté. */
