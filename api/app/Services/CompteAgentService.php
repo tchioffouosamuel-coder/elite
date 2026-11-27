@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Support\Telephone;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Str;
+use RuntimeException;
 
 /**
  * Ouverture automatique des accès du personnel.
@@ -147,12 +148,76 @@ class CompteAgentService extends BaseService
     }
 
     /**
+     * Répercute sur le compte le numéro de la fiche quand il change.
+     *
+     * Le personnel se connecte avec `users.phone` ({@see AuthService::login()}),
+     * pas avec le numéro de sa fiche. Les deux étaient pourtant indépendants :
+     * corriger le numéro d'un agent mettait à jour la fiche et laissait le
+     * compte sur l'ancien, si bien que l'agent ne pouvait plus se connecter
+     * avec le numéro que l'école venait pourtant de lui enregistrer — et
+     * {@see rattraperTelephones()} ne le rattrapait pas, ne traitant que les
+     * comptes au numéro vide.
+     *
+     * Un numéro effacé de la fiche vide aussi celui du compte : le garder
+     * laisserait l'ancien numéro ouvrir la session, et le bloquerait pour
+     * celui à qui il appartient désormais. L'adresse e-mail reste de toute
+     * façon un identifiant de secours.
+     *
+     * @throws RuntimeException si le numéro appartient déjà à un autre compte
+     */
+    public function synchroniserTelephone(Personnel $personnel): void
+    {
+        $user = $personnel->user;
+
+        if ($user === null) {
+            return;
+        }
+
+        $saisi = trim((string) $personnel->telephone);
+        $normalise = $saisi === '' ? null : Telephone::normaliser($saisi);
+
+        if ($user->phone === $normalise) {
+            return;
+        }
+
+        if ($normalise !== null) {
+            $conflit = User::with('personnel.fonctionReference', 'personnel.school')
+                ->where('phone', $normalise)
+                ->whereKeyNot($user->id)
+                ->first();
+
+            // Voler le numéro priverait l'autre compte de sa connexion : on
+            // refuse la modification entière plutôt que d'enregistrer une
+            // fiche dont le numéro ne servira jamais à se connecter — c'est
+            // ce silence-là qui avait laissé le problème s'installer.
+            if ($conflit !== null) {
+                throw new RuntimeException(
+                    "Le numéro {$saisi} est déjà utilisé par ".$this->decrireCompte($conflit).'.'
+                );
+            }
+        }
+
+        $user->forceFill(['phone' => $normalise])->save();
+    }
+
+    /**
      * Rattrape les comptes personnel ouverts avant que la connexion par
      * téléphone n'existe : leur `User::phone` est resté vide alors que la
      * fiche porte un numéro. Contrairement à {@see CompteParentService::assurerLot()},
      * aucun compte n'est créé ici — seule une colonne est mise à jour sur des
      * comptes existants — donc pas de découpage en lots : `Hash::make()`
      * (le coût qui imposait les lots côté parents) n'entre pas en jeu.
+     *
+     * Réaligne aussi les comptes dont le numéro DIFFÈRE de celui de la fiche,
+     * et plus seulement ceux restés vides. C'est ce qui débloque les agents
+     * dont le numéro avait été corrigé avant que
+     * {@see synchroniserTelephone()} n'existe : leur compte garde l'ancien
+     * numéro, et aucun des deux ne les connecte — l'un n'est plus le leur,
+     * l'autre n'est pas dans le compte.
+     *
+     * La fiche fait foi, comme à la modification : un numéro que l'agent
+     * aurait lui-même changé sur son profil retombe donc sur celui que
+     * l'école a enregistré.
      *
      * @param  int|array<int>  $schoolId
      * @return array{maj: int, ignores: list<array{personnel: string, motif: string}>}
@@ -171,21 +236,32 @@ class CompteAgentService extends BaseService
         foreach ($personnels as $personnel) {
             $user = $personnel->user;
 
-            if ($user === null || $user->phone !== null) {
+            if ($user === null) {
                 continue;
             }
 
             $saisi = trim((string) $personnel->telephone);
 
             if ($saisi === '') {
-                $ignores[] = ['personnel' => $personnel->nom_complet, 'motif' => 'Aucun numéro renseigné sur la fiche.'];
+                // Compte déjà sans numéro et fiche sans numéro : rien à
+                // signaler, les deux disent la même chose.
+                if ($user->phone !== null) {
+                    $ignores[] = ['personnel' => $personnel->nom_complet, 'motif' => 'Aucun numéro renseigné sur la fiche.'];
+                }
 
                 continue;
             }
 
             $normalise = Telephone::normaliser($saisi);
 
-            $conflit = User::with('personnel.fonctionReference', 'personnel.school')->where('phone', $normalise)->first();
+            if ($user->phone === $normalise) {
+                continue;
+            }
+
+            $conflit = User::with('personnel.fonctionReference', 'personnel.school')
+                ->where('phone', $normalise)
+                ->whereKeyNot($user->id)
+                ->first();
 
             if ($conflit !== null) {
                 $ignores[] = [

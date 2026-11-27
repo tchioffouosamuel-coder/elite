@@ -85,16 +85,17 @@ export function PersonnelListPage() {
   }
 
   /**
-   * Rattrapage pour les comptes ouverts avant que la connexion par
-   * téléphone n'existe : leur numéro n'a jamais été copié sur le compte. Un
-   * seul appel suffit — l'opération ne fait que mettre à jour une colonne
-   * sur des comptes déjà créés, pas de découpage en lots à prévoir.
+   * Réaligne les comptes sur le numéro de leur fiche : ceux ouverts avant que
+   * la connexion par téléphone n'existe, dont le numéro n'a jamais été copié,
+   * et ceux restés sur un ancien numéro après correction de la fiche. Un seul
+   * appel suffit — l'opération ne fait que mettre à jour une colonne sur des
+   * comptes déjà créés, pas de découpage en lots à prévoir.
    */
   const rattraperTelephones = async () => {
     const confirme = await confirmer({
-      titre: 'Rattraper les téléphones manquants ?',
+      titre: 'Réaligner les téléphones des comptes ?',
       message:
-        "Renseigne le numéro de téléphone sur les comptes du personnel qui n'en ont pas encore, à partir de la fiche de l'agent — ce qui leur permettra de se connecter avec leur numéro en plus de leur e-mail.",
+        "Reprend sur chaque compte du personnel le numéro inscrit sur la fiche de l'agent : ceux qui n'en avaient pas encore, et ceux restés sur un ancien numéro après correction — c'est ce qui leur rend la connexion par téléphone.",
       action: 'Rattraper',
       destructif: false,
     })
@@ -105,10 +106,10 @@ export function PersonnelListPage() {
       const { maj, ignores } = await rattraperTelephonesPersonnel()
       succes(
         ignores.length > 0
-          ? `${maj} compte(s) mis à jour, ${ignores.length} ignoré(s) (numéro manquant ou déjà utilisé).`
+          ? `${maj} compte(s) réalignés, ${ignores.length} ignoré(s) (numéro manquant ou déjà utilisé).`
           : maj > 0
-            ? `${maj} compte(s) mis à jour avec leur numéro de téléphone.`
-            : 'Aucun compte à mettre à jour.',
+            ? `${maj} compte(s) réalignés sur le numéro de leur fiche.`
+            : 'Aucun compte à réaligner.',
       )
       if (ignores.length > 0) setIgnoresTelephones(ignores)
       invalidate()
@@ -462,8 +463,8 @@ export function PersonnelListPage() {
                   titre: 'Maintenance',
                   items: [
                     can('personnel.update') && {
-                      label: 'Rattraper les téléphones manquants',
-                      aide: "Renseigne le numéro de téléphone sur les comptes qui n'en ont pas encore",
+                      label: 'Réaligner les téléphones des comptes',
+                      aide: "Reprend sur chaque compte le numéro de la fiche de l'agent",
                       icon: Phone,
                       disabled: rattrapageEnCours,
                       onClick: rattraperTelephones,

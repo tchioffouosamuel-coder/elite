@@ -33,6 +33,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use Maatwebsite\Excel\Facades\Excel;
+use RuntimeException;
 use Symfony\Component\HttpFoundation\BinaryFileResponse;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -132,7 +133,14 @@ class PersonnelController extends Controller
             return ApiResponse::forbidden("Cet établissement n'est pas accessible à votre compte.");
         }
 
-        $personnel = $this->service->update($personnel, $data);
+        try {
+            $personnel = $this->service->update($personnel, $data);
+        } catch (RuntimeException $e) {
+            // Numéro déjà attribué à un autre compte : rien n'est enregistré,
+            // et l'administrateur voit à qui appartient le numéro plutôt que
+            // de découvrir plus tard que l'agent ne peut plus se connecter.
+            return ApiResponse::error($e->getMessage(), 422);
+        }
 
         return ApiResponse::success(new PersonnelResource($personnel), 'Membre du personnel mis à jour.');
     }
@@ -169,16 +177,19 @@ class PersonnelController extends Controller
     }
 
     /**
-     * Rattrapage pour les comptes ouverts avant que la connexion par
-     * téléphone n'existe : cf. CompteAgentService::rattraperTelephones().
+     * Réaligne les comptes sur le numéro de leur fiche : ceux ouverts avant
+     * que la connexion par téléphone n'existe, et ceux restés sur un ancien
+     * numéro — cf. CompteAgentService::rattraperTelephones(). C'est le geste
+     * qui débloque un agent à qui l'on a corrigé son numéro sans qu'il
+     * parvienne ensuite à se connecter.
      */
     public function rattraperTelephones(): JsonResponse
     {
         $resultat = $this->comptes->rattraperTelephones(Tenant::schoolIds());
 
         $message = $resultat['maj'] > 0
-            ? "{$resultat['maj']} compte(s) mis à jour avec leur numéro de téléphone."
-            : 'Aucun compte à mettre à jour — tous les agents avec un numéro valide en ont déjà un sur leur compte.';
+            ? "{$resultat['maj']} compte(s) réalignés sur le numéro de leur fiche."
+            : 'Aucun compte à réaligner — chaque agent se connecte déjà avec le numéro de sa fiche.';
 
         return ApiResponse::success($resultat, $message);
     }

@@ -68,7 +68,16 @@ class PersonnelService extends BaseService
         unset($attributes['school_id']);
 
         if ($nouvelleEcole === null || (int) $nouvelleEcole === $personnel->school_id) {
-            return $this->repository->update($personnel, $attributes);
+            // Transaction même sans changement d'école : le numéro de la fiche
+            // doit descendre jusqu'au compte, et un conflit de numéro ne doit
+            // pas laisser la fiche enregistrée avec une connexion restée sur
+            // l'ancien numéro (cf. CompteAgentService::synchroniserTelephone()).
+            return $this->transaction(function () use ($personnel, $attributes) {
+                $personnel = $this->repository->update($personnel, $attributes);
+                $this->comptes->synchroniserTelephone($personnel);
+
+                return $personnel;
+            });
         }
 
         return $this->transaction(function () use ($personnel, $attributes, $nouvelleEcole) {
@@ -76,6 +85,7 @@ class PersonnelService extends BaseService
 
             $personnel = $this->repository->update($personnel, [...$attributes, 'school_id' => (int) $nouvelleEcole]);
             $personnel->user?->update(['school_id' => (int) $nouvelleEcole]);
+            $this->comptes->synchroniserTelephone($personnel);
 
             return $personnel->refresh();
         });
