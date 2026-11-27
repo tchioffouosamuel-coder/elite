@@ -25,6 +25,11 @@ class ClasseMatiereResource extends JsonResource
             'quota_horaire' => $this->quota_horaire,
             'groupe' => $this->groupe,
             'competences' => $this->competences,
+            // Posé par ClasseMatiereController::index() quand cette matière,
+            // avec cet enseignant, est enseignée en tronc commun : les écrans
+            // qui modifient l'affectation doivent pouvoir proposer d'appliquer
+            // la même saisie aux autres classes du groupe.
+            'tronc_commun' => $this->whenNotNull($this->tronc_commun ?? null),
             'statut' => $this->statut,
         ];
     }

@@ -11,10 +11,12 @@ use App\Models\Classe;
 use App\Models\ClasseMatiere;
 use App\Models\Personnel;
 use App\Models\Sequence;
+use App\Models\TroncCommunGroupe;
 use App\Services\NoteService;
 use App\Support\Tenant;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 
 class ClasseMatiereController extends Controller
 {
@@ -34,6 +36,8 @@ class ClasseMatiereController extends Controller
             ->orderBy('groupe')
             ->get();
 
+        $this->marquerTroncCommun($classe, $affectations);
+
         return ApiResponse::success(ClasseMatiereResource::collection($affectations));
     }
 
@@ -52,9 +56,21 @@ class ClasseMatiereController extends Controller
     {
         $affectation = ClasseMatiere::forSchool(Tenant::schoolIds())->with('matiere')->findOrFail($id);
         $this->autoriserGestionAffectation($request, $affectation, 'affectations.update');
-        $affectation->update($request->validated());
 
-        return ApiResponse::success(new ClasseMatiereResource($affectation->load(['matiere', 'enseignant'])), 'Affectation mise à jour.');
+        $donnees = $request->safe()->except('propager_tronc_commun');
+        $affectation->update($donnees);
+
+        $message = 'Affectation mise à jour.';
+
+        if ($request->boolean('propager_tronc_commun') && array_key_exists('competences', $donnees)) {
+            $classes = $this->propagerCompetences($affectation, $donnees['competences']);
+
+            if ($classes > 0) {
+                $message = 'Affectation mise à jour, compétences reportées sur '.$classes.' autre(s) classe(s) du tronc commun.';
+            }
+        }
+
+        return ApiResponse::success(new ClasseMatiereResource($affectation->load(['matiere', 'enseignant'])), $message);
     }
 
     public function destroy(Request $request, int $id): JsonResponse
@@ -64,6 +80,87 @@ class ClasseMatiereController extends Controller
         $affectation->delete();
 
         return ApiResponse::success(message: 'Matière retirée de la classe.');
+    }
+
+    /**
+     * Groupes de tronc commun auxquels appartient chacune des affectations de
+     * la classe : c'est la même matière, avec le même enseignant, enseignée en
+     * un seul cours à plusieurs classes d'un même niveau. Les compétences
+     * évaluées y sont donc nécessairement les mêmes, et l'écran d'édition doit
+     * pouvoir proposer de les reporter d'un coup — sans l'information, le
+     * professeur retape le même texte dans chaque classe du groupe.
+     *
+     * Chargé en une requête pour toute la table plutôt qu'une par ligne.
+     *
+     * @param  Collection<int, ClasseMatiere>  $affectations
+     */
+    private function marquerTroncCommun(Classe $classe, $affectations): void
+    {
+        if ($affectations->isEmpty()) {
+            return;
+        }
+
+        $groupes = TroncCommunGroupe::forSchool(Tenant::schoolIds())
+            ->whereHas('classes', fn ($q) => $q->where('classes.id', $classe->id))
+            ->with('classes:id,nom')
+            ->get();
+
+        if ($groupes->isEmpty()) {
+            return;
+        }
+
+        foreach ($affectations as $affectation) {
+            $groupe = $groupes->first(fn (TroncCommunGroupe $g) => $g->matiere_id === $affectation->matiere_id
+                && $g->personnel_id === $affectation->personnel_id);
+
+            if ($groupe === null) {
+                continue;
+            }
+
+            $affectation->setAttribute('tronc_commun', [
+                'id' => $groupe->id,
+                'nom' => $groupe->nom,
+                // La classe courante comprise : l'ecran annonce « ce cours
+                // couvre 3 classes », pas « 2 autres classes ».
+                'classes' => $groupe->classes->map(fn (Classe $c) => ['id' => $c->id, 'nom' => $c->nom])->values()->all(),
+            ]);
+        }
+    }
+
+    /**
+     * Reporte les compétences évaluées sur les autres classes du tronc commun —
+     * celles qui suivent ce cours avec le même enseignant. On ne touche qu'aux
+     * affectations de même matière ET de même enseignant : une classe peut
+     * figurer dans le groupe pour cette matière tout en ayant changé de
+     * professeur depuis, et le groupe ne vaut alors plus pour elle.
+     *
+     * @return int Nombre d'autres classes mises à jour.
+     */
+    private function propagerCompetences(ClasseMatiere $affectation, ?string $competences): int
+    {
+        if ($affectation->personnel_id === null) {
+            return 0;
+        }
+
+        $classeIds = TroncCommunGroupe::forSchool(Tenant::schoolIds())
+            ->where('matiere_id', $affectation->matiere_id)
+            ->where('personnel_id', $affectation->personnel_id)
+            ->whereHas('classes', fn ($q) => $q->where('classes.id', $affectation->classe_id))
+            ->with('classes:id')
+            ->get()
+            ->flatMap(fn (TroncCommunGroupe $groupe) => $groupe->classes->pluck('id'))
+            ->unique()
+            ->reject(fn ($id) => (int) $id === (int) $affectation->classe_id)
+            ->values();
+
+        if ($classeIds->isEmpty()) {
+            return 0;
+        }
+
+        return ClasseMatiere::whereIn('classe_id', $classeIds)
+            ->where('matiere_id', $affectation->matiere_id)
+            ->where('personnel_id', $affectation->personnel_id)
+            ->update(['competences' => $competences]);
     }
 
     /**

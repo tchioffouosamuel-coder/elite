@@ -3,7 +3,7 @@ import { clsx } from 'clsx'
 import { useTranslation } from 'react-i18next'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useForm } from 'react-hook-form'
-import { Archive, ArchiveRestore, Copy, Download, Pencil, Plus, Search, Target, Trash2, Upload, UserCog } from 'lucide-react'
+import { Archive, ArchiveRestore, Copy, Download, Pencil, Plus, Search, Target, Trash2, Upload, UserCog, Users } from 'lucide-react'
 import {
   fetchClasseMatieres,
   fetchMatiereClasses,
@@ -28,7 +28,7 @@ import { LIBELLES_COMPOSANTES, type Composante } from '@/features/primaire/api'
 import { fetchClasses, type Classe } from '@/features/classes/api'
 import { useAuthStore } from '@/shared/store/authStore'
 import { Button } from '@/shared/ui/Button'
-import { Input, Select } from '@/shared/ui/Field'
+import { Input, Select, Textarea } from '@/shared/ui/Field'
 import { DataTable, type Colonne } from '@/shared/ui/DataTable'
 import { Spinner, EmptyState } from '@/shared/ui/Feedback'
 import { ImportModal } from '@/shared/ui/ImportModal'
@@ -49,6 +49,32 @@ import { TroncCommunApresAffectationModal, type PropositionTroncCommun } from '@
 function suffixeNiveauClasse(nom: string): string {
   return nom.trim().split(/\s+/).pop()?.toUpperCase() ?? ''
 }
+
+/**
+ * Les compétences évaluées d'une matière tiennent dans une seule colonne
+ * texte, séparées par « | » — c'est ce que le bulletin découpe pour en faire
+ * ses puces (cf. `BulletinService::lignes()`). On les saisit une par ligne :
+ * personne n'a à connaître le séparateur.
+ */
+function competencesEnLignes(valeur?: string | null): string {
+  return (valeur ?? '')
+    .split('|')
+    .map((c) => c.trim())
+    .filter(Boolean)
+    .join('\n')
+}
+
+function competencesEnTexte(lignes: string): string | null {
+  const items = lignes
+    .split('\n')
+    .map((c) => c.trim())
+    .filter(Boolean)
+
+  return items.length > 0 ? items.join(' | ') : null
+}
+
+const AIDE_COMPETENCES =
+  'Une compétence par ligne, deux ou trois au plus : elles s’impriment sous la matière dans la colonne « Compétences évaluées » du bulletin, et chaque ligne de plus allonge le tableau de notes.'
 
 export function AffectationsTab({
   classeId,
@@ -239,6 +265,7 @@ export function AffectationsTab({
       coefficient: secondaire ? Number(values.coefficient) : 1,
       quota_horaire: values.quota_horaire ? Number(values.quota_horaire) : null,
       groupe: Number(values.groupe) || 1,
+      competences: competencesEnTexte(String(values.competences ?? '')),
     })
     succes('Matière affectée à la classe.')
 
@@ -325,6 +352,26 @@ export function AffectationsTab({
           entete: t('pedagogie.quota_horaire'),
           valeur: (a) => a.quota_horaire ?? 0,
           cellule: (a) => a.quota_horaire ?? '—',
+        },
+        {
+          cle: 'competences',
+          entete: 'Compétences évaluées',
+          valeur: (a: ClasseMatiere) => a.competences ?? '',
+          cellule: (a: ClasseMatiere) => {
+            const items = competencesEnLignes(a.competences).split('\n').filter(Boolean)
+
+            if (items.length === 0) {
+              return <span className="text-xs text-navy-300">Non renseignées</span>
+            }
+
+            return (
+              <ul className="max-w-[18rem] list-disc space-y-0.5 pl-4 text-xs text-navy-600">
+                {items.map((item) => (
+                  <li key={item}>{item}</li>
+                ))}
+              </ul>
+            )
+          },
         },
         ...(canAny('affectations.update|affectations.delete')
           ? [
@@ -608,6 +655,21 @@ export function AffectationsTab({
             <Input label={t('pedagogie.coefficient')} type="number" step="0.5" {...register('coefficient', { required: true })} />
           )}
           <Input label={t('pedagogie.quota_horaire')} type="number" {...register('quota_horaire')} />
+          {/* Le tronc commun ne se propose qu'après coup (cf. onSubmit) : à la
+              création, le groupe n'existe pas encore. On saisit ici les
+              compétences de cette classe, le report sur les autres classes du
+              cours se fait depuis le crayon de la ligne. */}
+          {secondaire && (
+            <div className="col-span-2 flex flex-col gap-1.5 sm:col-span-4">
+              <Textarea
+                label="Compétences évaluées (bulletin)"
+                rows={3}
+                placeholder={'Compréhension écrite\nProduction écrite'}
+                {...register('competences')}
+              />
+              <p className="text-xs text-navy-400">{AIDE_COMPETENCES}</p>
+            </div>
+          )}
           <div className="col-span-2 flex items-end gap-2 sm:col-span-4">
             <Button type="submit" size="sm">
               {t('common.save')}
@@ -765,6 +827,7 @@ export function AffectationsTab({
       {affectationEnEdition && (
         <EditAffectationModal
           affectation={affectationEnEdition}
+          classeId={classeId}
           secondaire={secondaire}
           onClose={() => setAffectationEnEdition(null)}
           onSaved={() => {
@@ -799,11 +862,13 @@ export function AffectationsTab({
 
 function EditAffectationModal({
   affectation,
+  classeId,
   secondaire,
   onClose,
   onSaved,
 }: {
   affectation: ClasseMatiere
+  classeId: number
   secondaire: boolean
   onClose: () => void
   onSaved: () => void
@@ -816,6 +881,16 @@ function EditAffectationModal({
     queryFn: () => fetchPersonnels({ per_page: 100 }),
     enabled: can('affectations.update'),
   })
+
+  // Le cours est-il mutualisé ? Un tronc commun réunit plusieurs classes d'un
+  // même niveau devant le même professeur : elles travaillent les mêmes
+  // compétences, et les retaper classe par classe n'a aucun sens. La case est
+  // cochée d'office — c'est le cas normal ; on peut la décocher pour une
+  // classe qui, exceptionnellement, n'a pas traité le même programme.
+  const troncCommun = affectation.tronc_commun ?? null
+  const autresClasses = (troncCommun?.classes ?? []).filter((c) => c.id !== classeId)
+  const [competences, setCompetences] = useState(() => competencesEnLignes(affectation.competences))
+  const [propager, setPropager] = useState(autresClasses.length > 0)
 
   const {
     register,
@@ -836,6 +911,8 @@ function EditAffectationModal({
         personnel_id: values.personnel_id ? Number(values.personnel_id) : null,
         coefficient: secondaire ? Number(values.coefficient) : undefined,
         quota_horaire: values.quota_horaire ? Number(values.quota_horaire) : null,
+        competences: competencesEnTexte(competences),
+        propager_tronc_commun: propager && autresClasses.length > 0,
       })
       succes('Affectation mise à jour.')
       onSaved()
@@ -867,6 +944,37 @@ function EditAffectationModal({
         )}
 
         <Input label={t('pedagogie.quota_horaire')} type="number" {...register('quota_horaire')} />
+
+        <div className="flex flex-col gap-1.5">
+          <Textarea
+            label="Compétences évaluées (bulletin)"
+            rows={4}
+            placeholder={'Compréhension écrite\nProduction écrite'}
+            value={competences}
+            onChange={(e) => setCompetences(e.target.value)}
+          />
+          <p className="text-xs text-navy-400">{AIDE_COMPETENCES}</p>
+        </div>
+
+        {autresClasses.length > 0 && (
+          <label className="flex items-start gap-2.5 rounded-xl border border-navy-100 bg-cream-50 px-3.5 py-2.5">
+            <input
+              type="checkbox"
+              checked={propager}
+              onChange={(e) => setPropager(e.target.checked)}
+              className="mt-0.5 h-4 w-4 rounded border-navy-300 text-gold-600 focus:ring-gold-500"
+            />
+            <span className="flex flex-col gap-0.5 text-sm text-navy-700">
+              <span className="flex items-center gap-1.5 font-medium">
+                <Users className="h-4 w-4 text-navy-400" />
+                Appliquer aux autres classes du tronc commun
+              </span>
+              <span className="text-xs text-navy-500">
+                {troncCommun?.nom} — {autresClasses.map((c) => c.nom).join(', ')}
+              </span>
+            </span>
+          </label>
+        )}
 
         {serverError && <p className="text-sm text-red-500">{serverError}</p>}
 

@@ -22,6 +22,10 @@ class UpdateClasseMatiereRequest extends FormRequest
             'quota_horaire' => ['nullable', 'integer', 'min:1', 'max:40'],
             'groupe' => ['nullable', 'integer', 'min:1', 'max:3'],
             'competences' => ['nullable', 'string'],
+            // Reporte les compétences saisies sur les autres classes qui
+            // suivent ce cours en tronc commun — pas une colonne, un ordre
+            // de propagation traité par le contrôleur.
+            'propager_tronc_commun' => ['nullable', 'boolean'],
             'statut' => ['nullable', 'in:actif,inactif'],
         ];
     }

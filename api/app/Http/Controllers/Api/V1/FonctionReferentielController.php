@@ -7,9 +7,11 @@ use App\Http\Controllers\Concerns\GereImportExport;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\Api\V1\FonctionReferentielResource;
 use App\Models\FonctionReferentiel;
+use App\Support\FonctionRoles;
 use App\Support\ImportExport\SpecificationModele;
 use App\Support\ImportExport\Specs\FonctionReferentielSpec;
 use App\Support\Tenant;
+use Database\Seeders\RolePermissionSeeder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Validator;
@@ -55,7 +57,22 @@ class FonctionReferentielController extends Controller
             'label_fr' => $data['label_fr'],
             'label_en' => $data['label_en'] ?? null,
             'school_id' => $schoolId,
-        ])->load('school:id,name,code,type');
+        ]);
+
+        /*
+         * Même dotation par défaut que `FonctionPermissionSeeder`, qui ne
+         * passe lui qu'au déploiement : une fonction créée depuis l'écran
+         * naissait sans le moindre privilège, donc inerte, et il fallait
+         * cocher à la main ce que son libellé désigne pourtant sans
+         * ambiguïté. Un libellé non reconnu reste vierge, comme avant — à
+         * régler depuis l'écran des permissions.
+         */
+        $role = FonctionRoles::role($fonction->label_fr);
+        if ($role !== null) {
+            $fonction->synchroniserPermissions(RolePermissionSeeder::permissionsDuRole($role));
+        }
+
+        $fonction->load('school:id,name,code,type');
 
         return ApiResponse::created(new FonctionReferentielResource($fonction), 'Fonction créée.');
     }

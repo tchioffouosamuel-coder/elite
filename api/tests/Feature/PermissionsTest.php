@@ -268,4 +268,40 @@ class PermissionsTest extends TestCase
             ->getJson("/api/v1/personnels/{$autre->personnel->id}/permissions")
             ->assertStatus(403);
     }
+
+    /**
+     * Une fonction créée depuis l'écran reçoit le groupe de privilèges que
+     * son libellé désigne — la même dotation que pose
+     * `FonctionPermissionSeeder` au déploiement. Sans cela elle naissait
+     * vierge, donc inerte, et il fallait tout cocher à la main.
+     */
+    public function test_une_fonction_creee_recoit_le_groupe_de_privileges_de_son_libelle(): void
+    {
+        $this->actingAs($this->root(), 'sanctum')
+            ->postJson('/api/v1/fonctions-referentiel', [
+                'school_id' => $this->school->id,
+                'label_fr' => 'Assistante de direction',
+            ])
+            ->assertCreated();
+
+        $fonction = FonctionReferentiel::where('label_fr', 'Assistante de direction')->firstOrFail();
+
+        $this->assertContains('finance.view', $fonction->codesPermissions()->all());
+        $this->assertContains('eleves.view', $fonction->codesPermissions()->all());
+    }
+
+    /** Un libellé maison reste vierge : rien à deviner, l'écran des permissions prend le relais. */
+    public function test_une_fonction_au_libelle_non_reconnu_naît_sans_privilege(): void
+    {
+        $this->actingAs($this->root(), 'sanctum')
+            ->postJson('/api/v1/fonctions-referentiel', [
+                'school_id' => $this->school->id,
+                'label_fr' => 'Référent numérique',
+            ])
+            ->assertCreated();
+
+        $fonction = FonctionReferentiel::where('label_fr', 'Référent numérique')->firstOrFail();
+
+        $this->assertSame([], $fonction->codesPermissions()->all());
+    }
 }
