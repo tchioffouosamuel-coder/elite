@@ -41,6 +41,9 @@ class BulletinPrimaireGenerator
      */
     private const VIOLET = '#672D92';
 
+    /** Diamètre de la photo ronde de l'élève, en mm. */
+    private const PHOTO_MM = 18;
+
     /** Code couleur des appréciations par compétence. */
     private const COULEURS_APPRECIATION = [
         'A+' => '#15803d',
@@ -93,9 +96,13 @@ class BulletinPrimaireGenerator
         ], $donnees['school']);
         $mpdf->SetTitle('Bulletins '.$donnees['classe']->nom.' — '.LibelleTrimestre::fr($donnees['trimestre']));
 
-        $mpdf->WriteHTML($this->html($donnees));
+        try {
+            $mpdf->WriteHTML($this->html($donnees));
 
-        return $mpdf->Output('', Destination::STRING_RETURN);
+            return $mpdf->Output('', Destination::STRING_RETURN);
+        } finally {
+            $this->nettoyerPhotosTemporaires();
+        }
     }
 
     /** Chemin du cadre décoratif de la maternelle, nul hors maternelle ou si le thème est « aucun ». */
@@ -162,6 +169,7 @@ class BulletinPrimaireGenerator
             .'.total-row td{background:'.self::ARDOISE.';color:#fff;font-weight:bold;}'
             .'.bandeau{background:'.self::ARDOISE.';color:#fff;padding:1mm;}'
             .'.photo-frame{border:0.35mm dashed '.self::VIOLET.';text-align:center;vertical-align:middle;font-weight:bold;color:'.self::VIOLET.';}'
+            .'.photo-ronde{text-align:center;vertical-align:middle;}'
             .'table.pied-bloc{width:100%;border-collapse:collapse;margin:0 0 1mm 0;}'
             .'table.pied-bloc td,table.pied-bloc th{border:0.4px solid #999;padding:0.6mm;font-size:2.1mm;line-height:1.1;}'
             .'table.pied-bloc th{background-color:'.self::VERT.';color:#000;}'
@@ -225,13 +233,26 @@ class BulletinPrimaireGenerator
 
         // Une table à cellule unique, pas un <div> : mPDF applique width/height
         // de façon fiable sur les cellules de tableau, pas sur les blocs.
-        $photo = $this->cheminImage($eleve->photo_path);
-        $contenuPhoto = $photo !== null
-            ? '<img style="width:16mm;height:19mm;" src="'.$this->e($photo).'">'
-            : 'PHOTO';
-        $cellulePhoto = '<table class="no-border" style="width:16mm;"><tr>'
-            .'<td class="photo-frame" style="width:16mm;height:19mm;">'.$contenuPhoto.'</td>'
-            .'</tr></table>';
+        $statut = $this->statutEleve(
+            $eleve,
+            $donnees['trimestre'],
+            $bulletin['moyenne_generale'] ?? null,
+            $donnees['school'],
+        );
+
+        $photo = $this->photoCirculaire($this->cheminImage($eleve->photo_path));
+        $cellulePhoto = $photo !== null
+            // La rondeur vient du PNG lui-même (coins rendus transparents) :
+            // mPDF ne découpe pas une image sur un border-radius. D'où aussi
+            // l'absence de cadre ici — un liseré rectangulaire autour d'un
+            // disque trahirait le carré d'origine.
+            ? '<table class="no-border" style="width:'.self::PHOTO_MM.'mm;"><tr>'
+                .'<td class="photo-ronde" style="width:'.self::PHOTO_MM.'mm;height:'.self::PHOTO_MM.'mm;">'
+                .'<img style="width:'.self::PHOTO_MM.'mm;height:'.self::PHOTO_MM.'mm;" src="'.$this->e($photo).'">'
+                .'</td></tr></table>'
+            : '<table class="no-border" style="width:16mm;"><tr>'
+                .'<td class="photo-frame" style="width:16mm;height:19mm;">PHOTO</td>'
+                .'</tr></table>';
 
         return '<table class="no-border" style="font-size:2.6mm;margin-bottom:1mm;">'
             .'<tr><td class="left bandeau" colspan="2">'
@@ -246,8 +267,12 @@ class BulletinPrimaireGenerator
             .'</tr><tr>'
             .$this->champ('Classe', 'Class', $classe->nom)
             .$this->champ('Matricule', 'ID', $eleve->matricule)
-            .$this->champ('Statut', 'Status',
-                $eleve->redoublant ? $this->valeur('Redoublant(e)', 'Repeating') : $this->valeur('Passant(e)', 'Promoted'))
+            // Champ retiré plutôt que laissé vide quand il n'y a rien à
+            // constater (maternelle hors troisième trimestre) : un « Statut : — »
+            // annoncerait une valeur manquante là où il n'y en a jamais.
+            .($statut !== null
+                ? $this->champ('Statut', 'Status', $statut)
+                : '<td style="border:none;width:33%;"></td>')
             .'</tr><tr>'
             // La maternelle ne range pas ses classes par degré : afficher un
             // « Niveau : — » y annoncerait un champ qui n'existe pas pour elle.
@@ -428,13 +453,18 @@ class BulletinPrimaireGenerator
         // courts (A+/A/ECA/NA) — n'a besoin que d'une fraction de cette largeur,
         // d'où des libellés d'en-tête eux-mêmes abrégés (Seq., Appr.) pour ne
         // pas forcer une colonne plus large que son contenu.
-        $wComp = 21;
         $wEval = 14;
         $wSeqNote = 6;
         $wSeqTotal = 6;
         $wTrim = 8;
         $wAppr = 7;
-        $wObs = max(100 - $wComp - $wEval - ($wSeqNote + $wSeqTotal) * $nb - $wTrim - $wAppr, 15);
+        // « Observations » tient sur une largeur fixe et modeste : c'est une
+        // colonne souvent vide, et chaque point qu'elle prenait allongeait les
+        // intitulés de matière sur trois ou quatre lignes — de quoi pousser le
+        // bulletin sur une deuxième page. Le reste de la largeur va donc à
+        // « Matières », qui absorbe désormais le jeu laissé par les séquences.
+        $wObs = 16;
+        $wComp = max(100 - $wEval - ($wSeqNote + $wSeqTotal) * $nb - $wTrim - $wAppr - $wObs, 18);
 
         $entete = '<tr>'
             .'<th class="left" rowspan="2" style="width:'.$wComp.'%;">'.$this->biEmpile('Matières', 'Subjects', self::VIOLET).'</th>'

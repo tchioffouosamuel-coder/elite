@@ -62,7 +62,8 @@ class BulletinLangueTest extends TestCase
         $cm = ClasseMatiere::create(['classe_id' => $classe->id, 'matiere_id' => $matiere->id,
             'personnel_id' => $prof->id, 'statut' => 'actif', 'coefficient' => 2]);
 
-        // Redoublant et sous la moyenne : le bulletin porte alors un statut, un
+        // Redoublant et sous la moyenne : le bulletin porte alors un statut
+        // (« Échoué(e) » au premier trimestre, {@see StatutBulletinTest}), un
         // conseil et une appréciation — les trois valeurs à traduire.
         $eleve = Eleve::create(['school_id' => $school->id, 'classe_id' => $classe->id, 'nom_complet' => 'NGONO MARIE',
             'matricule' => '0001', 'sexe' => 'F', 'statut' => 'actif', 'redoublant' => true]);
@@ -78,8 +79,8 @@ class BulletinLangueTest extends TestCase
         $c = $this->contexte();
         $html = $this->bulletinHtml($c['classe']->fresh(['school']), $c['trimestre'], $c['eleve']->id);
 
-        $this->assertStringContainsString('Redoublant(e)', $html);
-        $this->assertStringNotContainsString('Repeating', $html);
+        $this->assertStringContainsString('Échoué(e)', $html);
+        $this->assertStringNotContainsString('Failed', $html);
         $this->assertStringContainsString('Effort requis en', $html);
         $this->assertStringContainsString('Compétences très bien acquises', $html);
         // Le libellé de gabarit reste bilingue, français d'abord.
@@ -96,8 +97,8 @@ class BulletinLangueTest extends TestCase
         $html = $this->bulletinHtml($c['classe']->fresh(['school', 'sousSysteme']), $c['trimestre'], $c['eleve']->id);
 
         // Les valeurs basculent entièrement : pas de doublon français à côté.
-        $this->assertStringContainsString('Repeating', $html);
-        $this->assertStringNotContainsString('Redoublant(e)', $html);
+        $this->assertStringContainsString('Failed', $html);
+        $this->assertStringNotContainsString('Échoué(e)', $html);
         $this->assertStringContainsString('Effort needed in', $html);
         $this->assertStringNotContainsString('Effort requis en', $html);
         $this->assertStringContainsString('Unsatisfactory / CNA', $html);

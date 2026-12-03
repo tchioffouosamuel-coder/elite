@@ -42,9 +42,13 @@ class BulletinGenerator
         // court comme le PV de conseil ou le bilan disciplinaire.
         MpdfFactory::appliquerFiligrane($mpdf, $donnees['school'], largeurMm: 150);
 
-        $mpdf->WriteHTML($this->html($donnees));
+        try {
+            $mpdf->WriteHTML($this->html($donnees));
 
-        return $mpdf->Output('', Destination::STRING_RETURN);
+            return $mpdf->Output('', Destination::STRING_RETURN);
+        } finally {
+            $this->nettoyerPhotosTemporaires();
+        }
     }
 
     private function html(array $donnees): string
@@ -116,9 +120,12 @@ class BulletinGenerator
         // La cellule qui la porte passe à 13 % de la largeur utile, soit un
         // peu plus de 23 mm : elle tient sans écraser les trois champs par
         // ligne du bloc d'identité.
-        $photo = $this->cheminImage($eleve->photo_path);
+        // La photo elle-même est ronde — le disque est découpé dans le PNG,
+        // mPDF ne détourant pas une image par CSS — et carrée de 23 mm : un
+        // liseré rectangulaire autour trahirait le carré d'origine, il saute.
+        $photo = $this->photoCirculaire($this->cheminImage($eleve->photo_path));
         $cellulephoto = $photo !== null
-            ? '<img style="width:22mm;height:27mm;border:1px solid gray;" src="'.$this->e($photo).'">'
+            ? '<img style="width:23mm;height:23mm;" src="'.$this->e($photo).'">'
             : '<div style="width:22mm;height:27mm;border:1px solid gray;background:'.self::ARDOISE.';color:'.self::ACCENT
                 .';font-weight:bold;font-size:9mm;">'.$this->e($this->initiales($eleve)).'</div>';
 
@@ -157,8 +164,12 @@ class BulletinGenerator
             .$this->champ('Effectif', 'Enrolment',
                 'M: '.$effectif['garcons'].'  F: '.$effectif['filles'].'  T: '.$effectif['total'], 52)
             .'</tr><tr>'
-            .$this->champ('Statut', 'Status',
-                $eleve->redoublant ? $this->valeur('Redoublant(e)', 'Repeating') : $this->valeur('Passant(e)', 'Promoted'), 22)
+            .$this->champ('Statut', 'Status', $this->statutEleve(
+                $eleve,
+                $donnees['trimestre'],
+                $bulletin['moyenne_generale'] ?? null,
+                $donnees['school'],
+            ), 22)
             .$this->champ('Prof. principal', 'Class master', $classe->professeurPrincipal?->nom_complet, 39)
             .$this->champ('Surveillant gén.', 'Discipline master', $classe->surveillantGeneral?->nom_complet, 39)
             .'</tr></table>'

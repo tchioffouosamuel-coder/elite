@@ -2,8 +2,11 @@
 
 namespace App\Support\Pdf\Concerns;
 
+use App\Models\Eleve;
 use App\Models\School;
 use App\Models\Setting;
+use App\Models\Trimestre;
+use App\Services\SettingsCatalog;
 use App\Services\VisaComposeService;
 use App\Support\LangueDocument;
 use App\Support\Pdf\EnTeteHtml;
@@ -98,6 +101,133 @@ trait RenduDocument
 
         return '<span class="titre">'.$this->e($premier).'</span><br>'
             .'<span class="titre-en">'.$this->e($second).'</span>';
+    }
+
+    /** Photos rondes fabriquées pour le rendu en cours, à supprimer une fois le PDF produit. @var list<string> */
+    private array $photosTemporaires = [];
+
+    /**
+     * Rend une photo d'élève circulaire : recadrage carré centré puis coins
+     * passés en transparent, le tout écrit dans un PNG temporaire. mPDF ne
+     * sachant pas détourer une image par CSS (`border-radius` ne porte que sur
+     * les bordures et les fonds), le disque doit être dans le fichier.
+     *
+     * Appelle {@see self::nettoyerPhotosTemporaires()} une fois le PDF produit.
+     *
+     * En cas d'imprévu (GD absent, fichier illisible), on retourne le chemin
+     * d'origine : un bulletin avec une photo carrée vaut mieux qu'un bulletin
+     * sans photo.
+     */
+    protected function photoCirculaire(?string $chemin): ?string
+    {
+        if ($chemin === null || ! function_exists('imagecreatefromstring')) {
+            return $chemin;
+        }
+
+        $brut = @file_get_contents($chemin);
+        $source = $brut !== false ? @imagecreatefromstring($brut) : false;
+
+        if ($source === false) {
+            return $chemin;
+        }
+
+        $cote = min(imagesx($source), imagesy($source));
+        $taille = 420;
+
+        $disque = imagecreatetruecolor($taille, $taille);
+        imagealphablending($disque, false);
+        imagesavealpha($disque, true);
+        imagecopyresampled(
+            $disque,
+            $source,
+            0, 0,
+            intdiv(imagesx($source) - $cote, 2),
+            intdiv(imagesy($source) - $cote, 2),
+            $taille, $taille,
+            $cote, $cote,
+        );
+        imagedestroy($source);
+
+        // Hors du disque, ligne par ligne : deux rectangles transparents par
+        // rangée suffisent, là où un balayage pixel par pixel coûterait un
+        // quart de million d'itérations par élève.
+        $transparent = imagecolorallocatealpha($disque, 255, 255, 255, 127);
+        $rayon = $taille / 2;
+        for ($y = 0; $y < $taille; $y++) {
+            $dy = $y + 0.5 - $rayon;
+            $demiCorde = $rayon * $rayon - $dy * $dy;
+            $demiCorde = $demiCorde > 0 ? sqrt($demiCorde) : 0.0;
+            $gauche = (int) round($rayon - $demiCorde);
+            $droite = (int) round($rayon + $demiCorde);
+
+            if ($gauche > 0) {
+                imagefilledrectangle($disque, 0, $y, $gauche - 1, $y, $transparent);
+            }
+            if ($droite < $taille) {
+                imagefilledrectangle($disque, $droite, $y, $taille - 1, $y, $transparent);
+            }
+        }
+
+        $base = tempnam(sys_get_temp_dir(), 'bul_photo_');
+        @unlink($base);
+        $fichier = $base.'.png';
+        $ecrit = @imagepng($disque, $fichier);
+        imagedestroy($disque);
+
+        if (! $ecrit) {
+            @unlink($fichier);
+
+            return $chemin;
+        }
+
+        $this->photosTemporaires[] = $fichier;
+
+        return $fichier;
+    }
+
+    /** Jette les PNG ronds du rendu : mPDF les a lus au WriteHTML, plus personne n'en a besoin. */
+    protected function nettoyerPhotosTemporaires(): void
+    {
+        foreach ($this->photosTemporaires as $fichier) {
+            @unlink($fichier);
+        }
+
+        $this->photosTemporaires = [];
+    }
+
+    /**
+     * Champ « Statut » du bulletin. Demande de la direction : un bulletin de
+     * premier ou de deuxième trimestre ne décide de rien — il constate une
+     * moyenne, donc « Réussi(e) / Échoué(e) » au seuil de passage de
+     * l'établissement. Le passage en classe supérieure (« Passant(e) /
+     * Redoublant(e) »), lui, ne se tranche qu'au troisième trimestre.
+     *
+     * Retourne `null` quand il n'y a rien à constater — pas de moyenne avant
+     * le troisième trimestre, cas de la maternelle, qui apprécie sans noter :
+     * à l'appelant de retirer le champ plutôt que d'afficher un verdict
+     * inventé, ou un tiret qui promettrait une valeur à venir.
+     */
+    protected function statutEleve(Eleve $eleve, Trimestre $trimestre, ?float $moyenne, School $school): ?string
+    {
+        if ((int) $trimestre->ordre >= 3) {
+            return $eleve->redoublant
+                ? $this->valeur('Redoublant(e)', 'Repeating')
+                : $this->valeur('Passant(e)', 'Promoted');
+        }
+
+        if ($moyenne === null) {
+            return null;
+        }
+
+        $seuil = (float) Setting::get(
+            $school->id,
+            'passage_moyenne_min',
+            SettingsCatalog::default('passage_moyenne_min'),
+        );
+
+        return $moyenne >= $seuil
+            ? $this->valeur('Réussi(e)', 'Passed')
+            : $this->valeur('Échoué(e)', 'Failed');
     }
 
     protected function e(?string $valeur): string
