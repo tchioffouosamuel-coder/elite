@@ -175,14 +175,14 @@ class NotePrimaireService extends BaseService
         $eleves = $classeCompetence->classe->eleves()->whereNotNull('matricule')->pluck('id', 'matricule')
             ->mapWithKeys(fn ($id, $matricule) => [self::normaliser((string) $matricule) => $id]);
         $maternelle = $this->parAppreciation($classeCompetence);
-        $appreciations = $maternelle
-            ? Appreciation::forSchool((int) $classeCompetence->classe->school_id)->get()
-                ->mapWithKeys(fn (Appreciation $a) => [self::normaliser($a->label_fr) => $a->id])
+        $referentiel = $maternelle
+            ? Appreciation::forSchool((int) $classeCompetence->classe->school_id)->orderBy('ordre')->get()
             : collect();
 
         return new NotePrimaireImport(
             $eleves, $classeCompetence->voletsNotes(), $trimestre->sequencesRetenues()->values(),
-            $maternelle, $appreciations, $classeCompetence->repartitionVolets(),
+            $maternelle, self::ecrituresAppreciations($referentiel), $classeCompetence->repartitionVolets(),
+            $referentiel->pluck('label_fr')->all(),
         );
     }
 
@@ -254,6 +254,69 @@ class NotePrimaireService extends BaseService
 
             return ['imported' => $imported, 'failed' => count($import->erreurs), 'errors' => $import->erreurs, 'confirmation_requise' => false, 'conflits' => []];
         });
+    }
+
+    /**
+     * Référentiel d'appréciations proposé à la saisie, dans l'ordre du
+     * bulletin — vide hors maternelle, où l'on note des chiffres.
+     *
+     * @return list<string>
+     */
+    public function libellesAppreciations(ClasseCompetence $classeCompetence): array
+    {
+        if (! $this->parAppreciation($classeCompetence)) {
+            return [];
+        }
+
+        return Appreciation::forSchool((int) $classeCompetence->classe->school_id)
+            ->orderBy('ordre')->pluck('label_fr')->all();
+    }
+
+    /**
+     * Écritures acceptées pour une appréciation, toutes normalisées :
+     * son libellé français, sa traduction, son émoji et son rang dans le
+     * référentiel. Le rang est là pour une raison de terrain — devant un
+     * classeur de maternelle, où chaque élève porte une appréciation par
+     * volet et par séquence, l'enseignant tape « 2 » plutôt que « En cours
+     * d'acquisition » des centaines de fois. Les libellés passent en premier :
+     * une école qui nommerait ses niveaux « 1 », « 2 »… garde la main sur le
+     * sens de ses propres chiffres.
+     *
+     * @param  Collection<int, Appreciation>  $referentiel  trié par ordre
+     * @return Collection<string, int>
+     */
+    public static function ecrituresAppreciations(Collection $referentiel): Collection
+    {
+        $ecritures = collect();
+
+        foreach ($referentiel->values() as $rang => $appreciation) {
+            $ecritures[(string) ($rang + 1)] ??= $appreciation->id;
+
+            if ($appreciation->ordre !== null) {
+                $ecritures[(string) $appreciation->ordre] ??= $appreciation->id;
+            }
+        }
+
+        foreach ($referentiel as $appreciation) {
+            foreach ([$appreciation->label_fr, $appreciation->label_en] as $libelle) {
+                $cle = $libelle === null ? '' : self::normaliser($libelle);
+
+                if ($cle !== '') {
+                    $ecritures[$cle] = $appreciation->id;
+                }
+            }
+
+            // L'émoji ne passe pas par normaliser() : `Str::ascii` n'a rien à
+            // en faire et le réduirait à une chaîne vide, que toutes les
+            // appréciations se partageraient. Il se reconnaît tel quel.
+            $emoji = $appreciation->emoji === null ? '' : Appreciation::nettoyerEmoji($appreciation->emoji);
+
+            if ($emoji !== '') {
+                $ecritures[$emoji] = $appreciation->id;
+            }
+        }
+
+        return $ecritures;
     }
 
     /** Minuscule + accents retirés, pour un rapprochement insensible à la casse et aux accents (matricule, libellé d'appréciation). */

@@ -31,12 +31,18 @@ class NotesEnseignantSheet extends DefaultValueBinder implements FromArray, With
         ['C9D0EB', 'ECEFFA', 'DCE1F3'],
     ];
 
-    /** @param list<list<mixed>> $lignes */
+    /**
+     * @param  list<list<mixed>>  $lignes
+     * @param  list<string>  $appreciations  référentiel de la maternelle : la
+     *                                       cellule devient une liste déroulante
+     *                                       au lieu d'une case à remplir à l'aveugle
+     */
     public function __construct(
         private readonly string $nom,
         private readonly array $lignes,
         private readonly int $entetes = 1,
         private readonly bool $colorerColonnes = false,
+        private readonly array $appreciations = [],
     ) {}
 
     public function title(): string
@@ -141,6 +147,8 @@ class NotesEnseignantSheet extends DefaultValueBinder implements FromArray, With
         for ($i = 3; $i <= $lastColumn; $i++) {
             $sheet->getColumnDimension(Coordinate::stringFromColumnIndex($i))->setWidth(18);
         }
+
+        ListeDeroulante::appliquer($sheet, $this->appreciations, $this->entetes + 1);
 
         return [];
     }

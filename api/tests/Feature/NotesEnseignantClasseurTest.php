@@ -203,6 +203,39 @@ class NotesEnseignantClasseurTest extends TestCase
         $this->assertSame('Acquis', $this->classeur($c, 'export')->getSheet(0)->getCell('C3')->getValue());
     }
 
+    /**
+     * Le classeur ne disait nulle part ce qu'une cellule d'appréciation
+     * attendait : une enseignante y a écrit « 2 » pour le deuxième niveau et
+     * ses 2880 cellules sont revenues en échec. Le modèle propose maintenant
+     * les niveaux du référentiel.
+     */
+    public function test_le_modele_de_maternelle_propose_les_niveaux_du_referentiel(): void
+    {
+        $c = $this->contexte('maternelle');
+        $this->competence($c, 'Communiquer');
+        foreach (Appreciation::DEFAUTS as $defaut) {
+            Appreciation::create($defaut + ['school_id' => $c['school']->id, 'statut' => 'actif']);
+        }
+
+        $feuille = $this->classeur($c)->getSheet(0);
+        $validations = $feuille->getDataValidationCollection();
+
+        $this->assertNotEmpty($validations, 'Les cellules de saisie doivent proposer une liste.');
+        $validation = reset($validations);
+        $this->assertStringContainsString('Acquis', $validation->getFormula1());
+        $this->assertStringContainsString("En cours d'acquisition", $validation->getFormula1());
+        $this->assertTrue($feuille->dataValidationExists('C3'), 'La première cellule de saisie doit être couverte.');
+    }
+
+    /** Le primaire note des chiffres : aucune liste à proposer. */
+    public function test_le_modele_du_primaire_ne_propose_aucune_liste(): void
+    {
+        $c = $this->contexte('primaire');
+        $this->competence($c, 'Communiquer en français');
+
+        $this->assertSame([], $this->classeur($c)->getSheet(0)->getDataValidationCollection());
+    }
+
     public function test_un_conflit_sur_la_derniere_feuille_empeche_toute_ecriture_avant_confirmation(): void
     {
         $c = $this->contexte('secondaire');

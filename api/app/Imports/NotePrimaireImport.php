@@ -13,8 +13,9 @@ use Maatwebsite\Excel\Concerns\WithHeadingRow;
  * `Str::slug`) : `matricule`, `nom complet` (ignorée), puis une colonne
  * « {Volet} S{ordre} » par volet × séquence retenue — même construction que
  * {@see NotePrimaireService::lignesExport()}, pour un aller-retour sans
- * adaptation. En maternelle, la cellule attend le libellé d'une appréciation
- * du référentiel de l'école (ex. « Acquis »), pas un chiffre.
+ * adaptation. En maternelle, la cellule attend une appréciation du référentiel
+ * de l'école, écrite comme l'enseignant la connaît : son libellé (« Acquis »),
+ * sa traduction, son émoji, ou son rang dans le référentiel (« 1 »).
  *
  * Ne touche pas la base : les lignes reconnues sont seulement collectées
  * dans {@see $lignes}, pour que {@see NotePrimaireService::importerDepuisExcel()}
@@ -33,7 +34,8 @@ class NotePrimaireImport implements ToCollection, WithHeadingRow
      * @param  Collection<string, int>  $eleveIdsParMatricule  matricule normalisé => eleve_id, scopé à la classe
      * @param  list<string>  $composantes
      * @param  Collection<int, \App\Models\Sequence>  $sequences  dans l'ordre du trimestre (index 0 = séquence 1)
-     * @param  Collection<string, int>  $appreciationsParLabel  libellé normalisé => appreciation_id
+     * @param  Collection<string, int>  $appreciationsParLabel  écriture acceptée (libellé, émoji ou rang), normalisée => appreciation_id
+     * @param  list<string>  $libellesAppreciations  libellés du référentiel, pour dire à l'enseignant ce qu'on attend
      * @param  array<string, float>  $repartition  plafond par volet (primaire uniquement)
      */
     public function __construct(
@@ -43,6 +45,7 @@ class NotePrimaireImport implements ToCollection, WithHeadingRow
         private readonly bool $maternelle,
         private readonly Collection $appreciationsParLabel,
         private readonly array $repartition,
+        private readonly array $libellesAppreciations = [],
     ) {}
 
     public function collection(Collection $rows): void
@@ -77,10 +80,21 @@ class NotePrimaireImport implements ToCollection, WithHeadingRow
                     }
 
                     if ($this->maternelle) {
-                        $appreciationId = $this->appreciationsParLabel->get(NotePrimaireService::normaliser((string) $brut));
+                        // Deux lectures : le texte normalisé (libellé, rang) et
+                        // la cellule telle quelle, seule forme sous laquelle un
+                        // émoji survit — `Str::ascii` le réduit à rien.
+                        $appreciationId = $this->appreciationsParLabel->get(NotePrimaireService::normaliser((string) $brut))
+                            ?? $this->appreciationsParLabel->get(trim((string) $brut));
 
                         if ($appreciationId === null) {
-                            $this->erreurs[] = "{$matricule} — {$composante} S".($i + 1).' : appréciation inconnue « '.$brut.' ».';
+                            // Le référentiel est propre à l'école : sans la liste
+                            // sous les yeux, l'enseignant corrige à l'aveugle les
+                            // centaines de cellules d'un classeur de maternelle.
+                            $attendu = $this->libellesAppreciations !== []
+                                ? ' (attendu : '.implode(', ', $this->libellesAppreciations).')'
+                                : '';
+                            $this->erreurs[] = "{$matricule} — {$composante} S".($i + 1)
+                                .' : appréciation inconnue « '.$brut.' »'.$attendu.'.';
 
                             continue;
                         }

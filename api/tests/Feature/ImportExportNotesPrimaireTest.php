@@ -268,6 +268,82 @@ class ImportExportNotesPrimaireTest extends TestCase
         ]);
     }
 
+    /**
+     * Terrain : le classeur par enseignant d'une maternelle compte une
+     * appréciation par élève, volet et séquence — des centaines de cellules.
+     * L'enseignante y écrit « 2 » pour le deuxième niveau du référentiel
+     * plutôt que « En cours d'acquisition », et tout l'import revenait en
+     * échec. Le rang, la traduction et l'émoji sont désormais reconnus.
+     */
+    public function test_import_maternelle_accepte_le_rang_la_traduction_et_l_emoji(): void
+    {
+        $school = $this->ecole('maternelle');
+        $this->annee($school);
+        $admin = $this->admin($school);
+        $classe = Classe::create(['school_id' => $school->id, 'nom' => 'Petite Section']);
+        $eleve = $this->eleveInscrit($school, $classe, 'ELEVE UN', '26MAT-0001');
+        $competence = Competence::create(['school_id' => $school->id, 'label_fr' => 'Vivre ensemble', 'statut' => 'actif']);
+        $cc = ClasseCompetence::create(['classe_id' => $classe->id, 'competence_id' => $competence->id, 'notation' => null, 'statut' => 'actif']);
+
+        $niveaux = collect(Appreciation::DEFAUTS)->map(fn (array $defaut) => Appreciation::create(
+            $defaut + ['school_id' => $school->id]
+        ));
+
+        // Une écriture différente par volet : rang, traduction, émoji.
+        $csv = "matricule,nom complet,Oral S1,Ecrit S1,Savoir-etre S1,Oral S2,Ecrit S2,Savoir-etre S2\n"
+            ."{$eleve->matricule},ELEVE UN,2,In progress,🙁,,,\n";
+
+        $this->actingAs($admin, 'sanctum')
+            ->post("/api/v1/classe-competences/{$cc->id}/notes-primaire/import", [
+                'trimestre_id' => $this->trimestre->id,
+                'file' => $this->fichier($csv),
+            ], ['Accept' => 'application/json'])
+            ->assertOk()
+            ->assertJsonPath('data.imported', 3)
+            ->assertJsonPath('data.failed', 0);
+
+        foreach (['oral' => 1, 'ecrit' => 1, 'savoir_etre' => 2] as $composante => $indexNiveau) {
+            $this->assertDatabaseHas('notes', [
+                'eleve_id' => $eleve->id, 'classe_competence_id' => $cc->id,
+                'sequence_id' => $this->sequence1->id, 'composante' => $composante,
+                'appreciation_id' => $niveaux[$indexNiveau]->id,
+            ]);
+        }
+    }
+
+    /**
+     * Une école qui nommerait ses niveaux « 1 », « 2 »… garde le sens de ses
+     * propres chiffres : le libellé prime sur le rang.
+     */
+    public function test_un_libelle_chiffre_prime_sur_le_rang(): void
+    {
+        $school = $this->ecole('maternelle');
+        $this->annee($school);
+        $admin = $this->admin($school);
+        $classe = Classe::create(['school_id' => $school->id, 'nom' => 'Petite Section']);
+        $eleve = $this->eleveInscrit($school, $classe, 'ELEVE UN', '26MAT-0001');
+        $competence = Competence::create(['school_id' => $school->id, 'label_fr' => 'Vivre ensemble', 'statut' => 'actif']);
+        $cc = ClasseCompetence::create(['classe_id' => $classe->id, 'competence_id' => $competence->id, 'notation' => null, 'statut' => 'actif']);
+
+        $premier = Appreciation::create(['school_id' => $school->id, 'label_fr' => '2', 'couleur' => '#16a34a', 'ordre' => 1]);
+        Appreciation::create(['school_id' => $school->id, 'label_fr' => '1', 'couleur' => '#dc2626', 'ordre' => 2]);
+
+        $csv = "matricule,nom complet,Oral S1,Ecrit S1,Savoir-etre S1,Oral S2,Ecrit S2,Savoir-etre S2\n"
+            ."{$eleve->matricule},ELEVE UN,2,,,,,\n";
+
+        $this->actingAs($admin, 'sanctum')
+            ->post("/api/v1/classe-competences/{$cc->id}/notes-primaire/import", [
+                'trimestre_id' => $this->trimestre->id,
+                'file' => $this->fichier($csv),
+            ], ['Accept' => 'application/json'])
+            ->assertOk()
+            ->assertJsonPath('data.imported', 1);
+
+        $this->assertDatabaseHas('notes', [
+            'eleve_id' => $eleve->id, 'composante' => 'oral', 'appreciation_id' => $premier->id,
+        ]);
+    }
+
     public function test_une_appreciation_inconnue_est_rapportee(): void
     {
         $school = $this->ecole('maternelle');
@@ -291,7 +367,10 @@ class ImportExportNotesPrimaireTest extends TestCase
             ], ['Accept' => 'application/json'])
             ->assertOk()
             ->assertJsonPath('data.imported', 0)
-            ->assertJsonPath('data.failed', 1);
+            ->assertJsonPath('data.failed', 1)
+            // Le référentiel est propre à l'école : l'erreur le rappelle,
+            // sinon l'enseignant corrige des centaines de cellules à l'aveugle.
+            ->assertJsonPath('data.errors.0', fn (string $erreur) => str_contains($erreur, 'attendu : Acquis'));
     }
 
     public function test_un_enseignant_hors_perimetre_ne_peut_pas_importer(): void

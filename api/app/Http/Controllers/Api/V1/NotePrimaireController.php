@@ -123,7 +123,11 @@ class NotePrimaireController extends Controller
         $nomFichier = 'notes-'.Str::slug($classeCompetence->classe->nom.'-'.$classeCompetence->competence->label_fr).'.xlsx';
 
         return Excel::download(
-            new NotePrimaireExport($this->service->lignesExport($classeCompetence, $trimestre), $this->entetesCellules($classeCompetence, $trimestre)),
+            new NotePrimaireExport(
+                $this->service->lignesExport($classeCompetence, $trimestre),
+                $this->entetesCellules($classeCompetence, $trimestre),
+                $this->service->libellesAppreciations($classeCompetence),
+            ),
             $nomFichier,
         );
     }
@@ -144,7 +148,11 @@ class NotePrimaireController extends Controller
         $nomFichier = 'modele-notes-'.Str::slug($classeCompetence->classe->nom.'-'.$classeCompetence->competence->label_fr).'.xlsx';
 
         return Excel::download(
-            new NotePrimaireExport($this->service->lignesExport($classeCompetence, $trimestre, pourModele: true), $this->entetesCellules($classeCompetence, $trimestre)),
+            new NotePrimaireExport(
+                $this->service->lignesExport($classeCompetence, $trimestre, pourModele: true),
+                $this->entetesCellules($classeCompetence, $trimestre),
+                $this->service->libellesAppreciations($classeCompetence),
+            ),
             $nomFichier,
         );
     }

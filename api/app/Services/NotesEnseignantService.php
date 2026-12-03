@@ -81,6 +81,9 @@ class NotesEnseignantService extends BaseService
                     "{$classeId} {$competences->first()->classe->nom}",
                     [$groupes, $colonnes, ...array_values($lignes)], 2,
                     $modele,
+                    // Maternelle : la cellule attend une appréciation, pas un
+                    // chiffre. Le classeur la propose au lieu de la faire deviner.
+                    $this->primaire->libellesAppreciations($competences->first()),
                 );
             }
         }
