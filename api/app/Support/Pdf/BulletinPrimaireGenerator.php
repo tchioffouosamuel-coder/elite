@@ -44,6 +44,26 @@ class BulletinPrimaireGenerator
     /** Diamètre de la photo ronde de l'élève, en mm. */
     private const PHOTO_MM = 18;
 
+    /**
+     * Palette du livret de maternelle, reprise de la maquette que l'école a
+     * fournie : cadres et libellés turquoise, prénom de l'enfant en rose, et
+     * une bande très pâle une activité sur deux pour guider l'œil le long
+     * d'une grille large de six colonnes.
+     */
+    private const MAT_CADRE = '#1b9aaa';
+
+    private const MAT_NOM = '#e0486b';
+
+    private const MAT_BANDE = '#f2fafb';
+
+    /** Photo du cartouche de maternelle : plus grande que celle du primaire. */
+    private const PHOTO_MAT_MM = 22;
+
+    /** Cadre turquoise d'un bloc du pied, et cellule de mise en page sans bordure. */
+    private const CADRE_MAT = 'border:0.35mm solid #1b9aaa;padding:1mm 1.5mm;vertical-align:top;';
+
+    private const SANS_BORDURE = 'border:none;';
+
     /** Code couleur des appréciations par compétence. */
     private const COULEURS_APPRECIATION = [
         'A+' => '#15803d',
@@ -117,7 +137,9 @@ class BulletinPrimaireGenerator
         foreach ($donnees['eleves'] as $bulletin) {
             $pages[] = $this->enTeteEcole($donnees['school'])
                 .$this->titre($donnees)
-                .$this->infosEleve($bulletin, $donnees)
+                .($parAppreciation
+                    ? $this->infosEleveMaternelle($bulletin, $donnees)
+                    : $this->infosEleve($bulletin, $donnees))
                 .($parAppreciation
                     ? $this->tableauAppreciations($bulletin, $donnees)
                     : $this->tableauNotes($bulletin, $donnees))
@@ -183,6 +205,26 @@ class BulletinPrimaireGenerator
             .'.zone-obs{height:9mm;vertical-align:top;}'
             .'.stat-lbl{text-align:left;font-weight:bold;padding-left:1.5mm;}'
             .'.stat-val{text-align:right;padding-right:1.5mm;}'
+
+            // Livret de maternelle : la maquette de l'école ne pose pas de
+            // bandeau plein, elle encadre. En-têtes sur fond blanc, lettres
+            // colorées, et des cadres arrondis pour le cartouche et le pied.
+            .'.cartouche{border:0.4mm solid '.self::MAT_CADRE.';border-radius:3mm;padding:1.5mm 2mm;margin-bottom:1.5mm;}'
+            .'.nom-enfant{color:'.self::MAT_NOM.';font-size:4.2mm;font-weight:bold;line-height:1.2;}'
+            .'table.grille-mat th{background:#fff;color:#000;border-color:'.self::MAT_CADRE.';}'
+            .'table.grille-mat td{border-color:#bcd9dd;}'
+            .'table.grille-mat td,table.grille-mat th{font-size:2.4mm;line-height:1;padding:0.2px 1px;}'
+            .'.seq-bloc{color:'.self::MAT_CADRE.';font-size:2.5mm;}'
+            // Le trait rose sépare deux séquences : sans lui, six colonnes de
+            // visages se lisent comme une seule rangée continue.
+            .'.seq-sep{border-left:0.5mm solid '.self::MAT_NOM.';}'
+            .'.bande{background:'.self::MAT_BANDE.';}'
+            .'.bloc-rond{border:0.4mm solid '.self::MAT_CADRE.';border-radius:2.5mm;padding:1mm 1.5mm;text-align:left;}'
+            .'.grille-mat .codes-l{font-size:2.3mm;line-height:1.2;}'
+            .'.bloc-titre{color:'.self::MAT_CADRE.';font-weight:bold;font-size:2.7mm;margin-bottom:0.8mm;}'
+            .'.ligne-remplir{border-bottom:0.25mm solid #b9c4c6;height:4mm;margin-bottom:1mm;}'
+            .'.ligne-signature{border-bottom:0.3mm solid #8d9a9c;height:5mm;margin:0 3mm;}'
+            .'.sign-tel{font-size:2.1mm;color:'.self::MAT_CADRE.';}'
             .'</style>';
     }
 
@@ -289,6 +331,74 @@ class BulletinPrimaireGenerator
             .'</td></tr></table>';
     }
 
+    /**
+     * Cartouche de l'enfant, sur le modèle fourni par l'école : un cadre
+     * arrondi, la photo ronde à gauche, le nom en grand, puis les champs sur
+     * deux colonnes.
+     *
+     * Distinct de {@see infosEleve()}, qui garde le bandeau sombre du
+     * primaire : les deux documents ne s'adressent pas au même lecteur, et le
+     * livret de maternelle est celui qu'une famille affiche.
+     */
+    private function infosEleveMaternelle(array $bulletin, array $donnees): string
+    {
+        $eleve = $bulletin['eleve'];
+        $classe = $donnees['classe'];
+        $effectif = $donnees['effectif'];
+
+        // Au troisième trimestre, le livret constate le passage : ce champ est
+        // celui du bulletin du primaire, il ne doit pas se perdre en chemin
+        // ({@see StatutBulletinTest}). Nul le reste de l'année — rien à
+        // annoncer, donc pas de ligne.
+        $statut = $this->statutEleve(
+            $eleve,
+            $donnees['trimestre'],
+            $bulletin['moyenne_generale'] ?? null,
+            $donnees['school'],
+        );
+
+        $photo = $this->photoCirculaire($this->cheminImage($eleve->photo_path));
+        $cellulePhoto = $photo !== null
+            ? '<img style="width:'.self::PHOTO_MAT_MM.'mm;height:'.self::PHOTO_MAT_MM.'mm;" src="'.$this->e($photo).'">'
+            : '<table class="no-border" style="width:'.self::PHOTO_MAT_MM.'mm;"><tr>'
+                .'<td class="photo-frame" style="width:'.self::PHOTO_MAT_MM.'mm;height:'.self::PHOTO_MAT_MM.'mm;">PHOTO</td>'
+                .'</tr></table>';
+
+        return '<div class="cartouche"><table class="no-border" style="font-size:2.5mm;"><tr>'
+            .'<td style="border:none;width:'.(self::PHOTO_MAT_MM + 4).'mm;vertical-align:top;">'.$cellulePhoto.'</td>'
+            .'<td class="left" style="border:none;">'
+            .'<div style="font-size:2.6mm;">'.$this->bi("Nom de l'enfant", "Child's name", self::MAT_CADRE).' :</div>'
+            .'<div class="nom-enfant">'.$this->e(mb_strtoupper($eleve->nom_complet)).'</div>'
+            .'<table class="no-border" style="font-size:2.5mm;margin-top:0.5mm;">'
+            .'<tr>'.$this->champMaternelle('Né(e) le', 'Born on', $eleve->date_naissance?->format('d/m/Y'))
+            .$this->champMaternelle('À', 'At', $eleve->lieu_naissance).'</tr>'
+            .'<tr>'.$this->champMaternelle('Classe', 'Class', $classe->nom)
+            .$this->champMaternelle('Sexe', 'Gender', $eleve->sexe).'</tr>'
+            .'<tr>'.$this->champMaternelle('Matricule', 'ID', $eleve->matricule)
+            .$this->champMaternelle(
+                'Effectif',
+                'Enrolment',
+                'M: '.$effectif['garcons'].'  F: '.$effectif['filles'].'  T: '.$effectif['total'],
+            ).'</tr>'
+            .'<tr><td class="left" colspan="2" style="border:none;padding:0.3mm 1mm;">'
+            .$this->bi('Enseignante', 'Teacher', self::MAT_CADRE).' : '
+            .'<b>'.$this->e($classe->titulaire?->nom_complet ?: '—').'</b></td></tr>'
+            .($statut !== null
+                ? '<tr><td class="left" colspan="2" style="border:none;padding:0.3mm 1mm;">'
+                    .$this->bi('Statut', 'Status', self::MAT_CADRE).' : '
+                    .'<b>'.$this->e($statut).'</b></td></tr>'
+                : '')
+            .'</table></td></tr></table></div>';
+    }
+
+    /** Champ du cartouche de maternelle : libellé turquoise, valeur en gras. */
+    private function champMaternelle(string $fr, string $en, ?string $valeur): string
+    {
+        return '<td class="left" style="border:none;padding:0.3mm 1mm;width:50%;">'
+            .$this->bi($fr, $en, self::MAT_CADRE).' : '
+            .'<b>'.$this->e($valeur ?: '—').'</b></td>';
+    }
+
     private function champ(string $fr, string $en, ?string $valeur): string
     {
         return '<td class="left" style="border:none;padding:0.5mm;width:33%;">'
@@ -323,22 +433,43 @@ class BulletinPrimaireGenerator
         $nbSequences = max($sequences->count(), 1);
         $nbColonnes = $appreciations->count() * $nbSequences;
 
-        // Colonne « Activités » élargie (les intitulés du référentiel sont
-        // parfois longs) et colonnes de niveau resserrées : leur contenu tient
-        // en un visage. Passé six colonnes — deux séquences à trois niveaux —
-        // les deux colonnes de gauche rendent de la place : un intitulé
-        // d'activité sait passer à la ligne, un en-tête de niveau n'a plus où.
-        $wComp = $nbColonnes > 6 ? 26 : 35;
-        $wEval = $nbColonnes > 6 ? 12 : 20;
+        // Dès qu'il y a plus d'un bloc de séquences, les deux colonnes de
+        // gauche rendent de la place : un intitulé d'activité sait passer à la
+        // ligne, un en-tête de niveau n'a plus où. Le seuil porte sur le
+        // nombre de blocs, pas sur un total de colonnes : trois niveaux sur
+        // deux séquences font exactement six colonnes, et un seuil posé à
+        // « plus de six » laissait ce cas — le plus courant — au large.
+        $resserre = $nbSequences > 1;
+
+        $wComp = $resserre ? 28 : 35;
+        // « Savoir-être / Attitude » doit tenir sur une ligne : replié en
+        // deux, il grandit les trente-trois rangées de la grille d'un coup.
+        $wEval = $resserre ? 15 : 20;
         $wNiveau = max((int) round((100 - $wComp - $wEval) / max($nbColonnes, 1)), 4);
-        $tailleNiveau = $nbColonnes > 6 ? '1.7mm' : '2.1mm';
+        // mPDF n'honore pas les largeurs déclarées au millimètre près : il
+        // élargit « Activités » pour ses intitulés et rogne d'autant les
+        // colonnes de niveau. Un libellé comme « En cours d'acquisition »
+        // s'y coupait donc au milieu du mot. On mesure le mot le plus long
+        // du référentiel et on descend d'un cran quand il ne passerait pas.
+        $motLePlusLong = $appreciations
+            ->flatMap(fn ($niveau) => preg_split('/\s+/u', trim($niveau->label_fr.' '.$niveau->label_en)) ?: [])
+            ->map(fn (string $mot) => mb_strlen($mot))
+            ->max() ?? 0;
+
+        $tailleNiveau = match (true) {
+            ! $resserre => '2.1mm',
+            $motLePlusLong > 11 => '1.6mm',
+            default => '1.7mm',
+        };
 
         $entete = '<tr>'
-            .'<th class="left" rowspan="2" style="width:'.$wComp.'%;">'.$this->biEmpile('Activités', 'Activities', self::VIOLET).'</th>'
-            .'<th rowspan="2" style="width:'.$wEval.'%;">'.$this->biEmpile('Évaluation', 'Assessment', self::VIOLET).'</th>';
+            .'<th class="left" rowspan="2" style="width:'.$wComp.'%;">'.$this->biEmpile('Activités', 'Activities', self::MAT_CADRE).'</th>'
+            .'<th rowspan="2" style="width:'.$wEval.'%;">'.$this->biEmpile('Évaluation', 'Assessment', self::MAT_CADRE).'</th>';
 
-        foreach ($sequences as $sequence) {
-            $entete .= '<th colspan="'.$appreciations->count().'">'.$this->e($this->abregerSequence($sequence->libelle)).'</th>';
+        foreach ($sequences as $rang => $sequence) {
+            $ordinal = $this->ordinalSequence((int) ($sequence->ordre ?? $rang + 1));
+            $entete .= '<th colspan="'.$appreciations->count().'" class="seq-bloc'.($rang > 0 ? ' seq-sep' : '').'">'
+                .$this->bi($ordinal['fr'], $ordinal['en'], self::ARDOISE).'</th>';
         }
 
         // Un trimestre sans séquence retenue garde malgré tout son jeu de
@@ -349,16 +480,21 @@ class BulletinPrimaireGenerator
 
         $entete .= '</tr><tr>';
 
+        // Chaque niveau s'annonce dans sa propre couleur plutôt que par son
+        // émoji : la maquette de l'école pose les trois libellés en toutes
+        // lettres, et l'émoji n'apparaît que dans la case cochée et la légende.
         for ($colonne = 0; $colonne < $nbSequences; $colonne++) {
-            foreach ($appreciations as $appreciation) {
-                $entete .= '<th style="width:'.$wNiveau.'%;">'
-                    .($appreciation->emoji ? '<span style="font-family:symbola;font-size:4mm;">'.$this->e(Appreciation::nettoyerEmoji($appreciation->emoji)).'</span><br>' : '')
-                    // Libellé en graisse normale : « En cours d'acquisition »
-                    // en gras ne tenait plus dans sa colonne et se coupait au
-                    // milieu du mot. L'émoji, lui, reste la marque de l'en-tête.
-                    .'<span style="font-size:'.$tailleNiveau.';font-weight:normal;">'
-                    .$this->e($this->valeur($appreciation->label_fr, $appreciation->label_en ?: $appreciation->label_fr))
-                    .'</span></th>';
+            foreach ($appreciations as $rang => $appreciation) {
+                [$premier, $second] = $this->langues(
+                    $appreciation->label_fr,
+                    $appreciation->label_en ?: $appreciation->label_fr,
+                );
+
+                $entete .= '<th style="width:'.$wNiveau.'%;" class="'.($colonne > 0 && $rang === 0 ? 'seq-sep' : '').'">'
+                    .'<span style="font-size:'.$tailleNiveau.';color:'.$this->e($appreciation->couleur).';">'
+                    .$this->e($premier).'</span><br>'
+                    .'<span style="font-size:'.$tailleNiveau.';font-weight:normal;color:'.self::ARDOISE.';">'
+                    .$this->e($second).'</span></th>';
             }
         }
 
@@ -387,16 +523,19 @@ class BulletinPrimaireGenerator
                         .'</td>';
                 }
 
-                $corps .= '<td class="volet left">'.$this->bi($volet['libelle'], $volet['libelle_en'], self::ARDOISE).'</td>';
+                $corps .= '<td class="volet left">'
+                    .$this->bi($volet['libelle'], $this->voletMaternelle($volet), self::ARDOISE).'</td>';
 
                 for ($colonne = 0; $colonne < $nbSequences; $colonne++) {
                     $atteinte = $volet['appreciations'][$colonne]['id'] ?? null;
 
-                    foreach ($appreciations as $appreciation) {
+                    foreach ($appreciations as $rang => $appreciation) {
+                        $separateur = $colonne > 0 && $rang === 0 ? ' seq-sep' : '';
+
                         $corps .= $appreciation->id === $atteinte
-                            ? '<td style="color:'.$this->e($appreciation->couleur).';font-family:symbola;font-size:4.5mm;">'
+                            ? '<td class="'.trim($separateur).'" style="color:'.$this->e($appreciation->couleur).';font-family:symbola;font-size:3.6mm;">'
                             .$this->e($this->visage($appreciation)).'</td>'
-                            : '<td>&nbsp;</td>';
+                            : '<td class="'.trim($separateur).'">&nbsp;</td>';
                     }
                 }
 
@@ -404,7 +543,39 @@ class BulletinPrimaireGenerator
             }
         }
 
-        return '<table class="grille"><thead>'.$entete.'</thead><tbody>'.$corps.'</tbody></table>';
+        return '<table class="grille grille-mat"><thead>'.$entete.'</thead><tbody>'.$corps.'</tbody></table>';
+    }
+
+    /**
+     * « 1re séquence / 1st Sequence », comme sur la maquette : l'en-tête de
+     * bloc a la largeur de trois colonnes, il n'a pas besoin de l'abréviation
+     * que la grille du primaire impose à ses colonnes étroites
+     * ({@see abregerSequence()}).
+     *
+     * @return array{fr: string, en: string}
+     */
+    private function ordinalSequence(int $ordre): array
+    {
+        return [
+            'fr' => ($ordre === 1 ? '1re' : $ordre.'e').' séquence',
+            'en' => $ordre.match ($ordre) {
+                1 => 'st',
+                2 => 'nd',
+                3 => 'rd',
+                default => 'th',
+            }.' Sequence',
+        ];
+    }
+
+    /**
+     * Libellé anglais du volet dans le livret de maternelle. La grille du
+     * primaire abrège « Attitude » en « Att. » faute de place entre ses
+     * colonnes de notes ; ici la colonne est large, et la maquette de l'école
+     * écrit le mot en entier.
+     */
+    private function voletMaternelle(array $volet): string
+    {
+        return ($volet['code'] ?? '') === 'savoir_etre' ? 'Attitude' : (string) $volet['libelle_en'];
     }
 
     /**
@@ -419,39 +590,87 @@ class BulletinPrimaireGenerator
         return $emoji !== '' ? $emoji : '●';
     }
 
-    /** Pied de la maternelle : la légende des niveaux, puis les signatures. */
+    /**
+     * Pied du livret de maternelle, sur le modèle fourni par l'école : les
+     * codes d'appréciation et l'assiduité côte à côte, un cadre de
+     * commentaires sur toute la largeur, puis les trois signatures.
+     *
+     * Aucun tableau de ce pied ne porte `.no-border` : la règle est posée en
+     * `!important` et s'applique à TOUTE cellule descendante — un cadre
+     * imbriqué dedans n'aurait jamais de bordure. Les cellules de mise en
+     * page annulent donc la leur une par une, en style en ligne.
+     */
     private function piedMaternelle(array $bulletin, array $donnees): string
     {
-        $legende = '<div class="codes-titre">'.$this->bi("Codes d'appréciation", 'Assessment codes').'</div>';
+        $legende = '<div class="bloc-titre">'.$this->bi("Codes d'appréciation", 'Assessment codes', self::ARDOISE).'</div>';
 
         foreach (collect($donnees['appreciations'] ?? []) as $appreciation) {
+            [$premier, $second] = $this->langues(
+                $appreciation->label_fr,
+                $appreciation->label_en ?: $appreciation->label_fr,
+            );
+
             $legende .= '<div class="codes-l">'
-                .'<span style="color:'.$this->e($appreciation->couleur).';">■</span> '
-                .($appreciation->emoji ? '<span style="font-family:symbola;">'.$this->e(Appreciation::nettoyerEmoji($appreciation->emoji)).'</span> ' : '')
-                .($appreciation->label_en
-                    ? '<b>'.$this->e($this->langues($appreciation->label_fr, $appreciation->label_en)[0]).'</b>'
-                        .' <span style="color:'.self::ACCENT.';">/ '
-                        .$this->e($this->langues($appreciation->label_fr, $appreciation->label_en)[1]).'</span>'
-                    : '<b>'.$this->e($appreciation->label_fr).'</b>')
+                .'<span style="font-family:symbola;color:'.$this->e($appreciation->couleur).';">'
+                .$this->e($this->visage($appreciation)).'</span> '
+                .'<b style="color:'.$this->e($appreciation->couleur).';">'.$this->e($premier).'</b>'
+                .($second !== $premier ? ' <span style="color:'.self::ARDOISE.';">/ '.$this->e($second).'</span>' : '')
                 .'</div>';
         }
 
-        $absences = '<table class="pied-bloc"><tr><th colspan="2">'.$this->bi('Assiduité', 'Attendance', self::VIOLET).'</th></tr>'
-            .'<tr><td class="left">'.$this->bi('Jours justifiés', 'Justified').'</td><td>'.(int) ($bulletin['jours_justifies'] ?? 0).'</td></tr>'
-            .'<tr><td class="left">'.$this->bi('Jours non justifiés', 'Unjustified').'</td><td>'.(int) ($bulletin['jours_non_justifies'] ?? 0).'</td></tr>'
+        $ligneAbsence = fn (string $fr, string $en, int $jours) => '<tr>'
+            .'<td class="left" style="'.self::SANS_BORDURE.'">'.$this->bi($fr, $en).' : </td>'
+            .'<td class="left" style="'.self::SANS_BORDURE.'width:12mm;"><b>'.$jours.'</b></td></tr>';
+
+        $absences = '<div class="bloc-titre">'.$this->bi('Assiduité', 'Attendance', self::ARDOISE).'</div>'
+            .'<table style="font-size:2.4mm;margin:0;">'
+            .$ligneAbsence('Jours justifiés', 'Justified absences', (int) ($bulletin['jours_justifies'] ?? 0))
+            .$ligneAbsence('Jours non justifiés', 'Unjustified absences', (int) ($bulletin['jours_non_justifies'] ?? 0))
             .'</table>';
 
-        $signatures = '<table class="pied-bloc">'
-            .'<tr><td class="sign-lbl">'.$this->biEmpile("L'Enseignant", 'Class teacher', self::ACCENT).'</td>'
-            .'<td class="sign-lbl">Parent</td></tr>'
-            .'<tr><td class="zone">&nbsp;</td><td class="zone">&nbsp;</td></tr></table>';
-
-        return '<table class="no-border"><tr>'
-            .'<td style="width:40%;vertical-align:top;border:none;">'
-            .'<table class="pied-bloc"><tr><td class="codes-cell">'.$legende.'</td></tr></table></td>'
-            .'<td style="width:26%;vertical-align:top;border:none;padding:0 2mm;">'.$absences.'</td>'
-            .'<td style="width:34%;vertical-align:top;border:none;">'.$signatures.'</td>'
+        $blocs = '<table style="margin:1mm 0 0 0;"><tr>'
+            .'<td class="left" style="width:49%;'.self::CADRE_MAT.'">'.$legende.'</td>'
+            .'<td style="width:2%;'.self::SANS_BORDURE.'">&nbsp;</td>'
+            .'<td class="left" style="width:49%;'.self::CADRE_MAT.'">'.$absences.'</td>'
             .'</tr></table>';
+
+        // Zone à remplir à la main après impression : deux lignes à écrire.
+        $commentaires = '<div class="bloc-rond" style="margin-top:1.5mm;">'
+            .'<div class="bloc-titre">'.$this->bi('Commentaires', 'General observations', self::ARDOISE).'</div>'
+            .'<div class="ligne-remplir">&nbsp;</div><div class="ligne-remplir">&nbsp;</div>'
+            .'</div>';
+
+        return $blocs.$commentaires.$this->signaturesMaternelle($donnees);
+    }
+
+    /**
+     * Les trois signataires du livret, avec le téléphone de chacun quand
+     * l'établissement l'a saisi — c'est ainsi que la maquette de l'école le
+     * présente, et une famille qui a une question appelle ce numéro. Rien
+     * n'est inventé : un champ vide ne laisse qu'un titre et sa ligne.
+     */
+    private function signaturesMaternelle(array $donnees): string
+    {
+        $colonnes = [
+            [$this->biEmpile("L'Enseignante", 'Class teacher', self::MAT_CADRE), $donnees['classe']->titulaire?->telephone],
+            [$this->biEmpile('La Directrice', 'The Head teacher', self::MAT_CADRE), $donnees['school']->phone],
+            [$this->e('Parent'), null],
+        ];
+
+        $titres = '';
+        $lignes = '';
+
+        foreach ($colonnes as [$titre, $telephone]) {
+            $titres .= '<td style="'.self::SANS_BORDURE.'width:33%;font-weight:bold;">'.$titre
+                .($telephone
+                    ? '<br><span class="sign-tel">'.$this->bi('Tél', 'Tel', self::MAT_CADRE).' : '.$this->e($telephone).'</span>'
+                    : '')
+                .'</td>';
+            $lignes .= '<td style="'.self::SANS_BORDURE.'"><div class="ligne-signature">&nbsp;</div></td>';
+        }
+
+        return '<table style="margin-top:2mm;font-size:2.5mm;">'
+            .'<tr>'.$titres.'</tr><tr>'.$lignes.'</tr></table>';
     }
 
     /**

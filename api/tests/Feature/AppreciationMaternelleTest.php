@@ -408,9 +408,10 @@ class AppreciationMaternelleTest extends TestCase
         $this->assertStringContainsString('color:'.$nonAcquis->couleur.';font-family:symbola', $grille);
         $this->assertStringNotContainsString('background-color:'.$nonAcquis->couleur, $grille);
 
-        // Et un bloc de colonnes par séquence, en-tête abrégé à l'appui.
-        $this->assertStringContainsString('Seq. 1', $grille);
-        $this->assertStringContainsString('Seq. 2', $grille);
+        // Et un bloc de colonnes par séquence, intitulé en toutes lettres
+        // comme sur la maquette de l'école.
+        $this->assertStringContainsString('1re séquence', $grille);
+        $this->assertStringContainsString('2e séquence', $grille);
     }
 
     public function test_le_bulletin_de_maternelle_s_edite_en_pdf(): void
