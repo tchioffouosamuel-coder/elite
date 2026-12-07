@@ -23,8 +23,9 @@ use Illuminate\Support\Collection;
  * la famille raisonne en compétences — c'est l'unité que l'école évalue.
  *
  * La maternelle suit un autre document : pas de note, pas de moyenne, pas de
- * rang. Chaque volet y porte un niveau d'appréciation, et la case de la colonne
- * atteinte se colore. `mode` distingue les deux rendus.
+ * rang. Chaque volet y porte un niveau d'appréciation par séquence, et le
+ * visage du niveau atteint s'inscrit dans sa couleur. `mode` distingue les
+ * deux rendus.
  */
 class BulletinPrimaireService extends BaseService
 {
@@ -64,6 +65,11 @@ class BulletinPrimaireService extends BaseService
 
         $classement = $parAppreciation ? collect() : $this->moyennes->classementGeneral($classe, $trimestre);
         $moyennes = $classement->pluck('moyenne')->filter(fn ($m) => $m !== null);
+
+        // Le récapitulatif du bulletin donne une moyenne par séquence : il lui
+        // faut le rang qui va avec, que l'école réclamait de lire à côté
+        // (ligne « Rang » restée vide sur les colonnes de séquence).
+        $classementsSequences = $parAppreciation ? [] : $this->moyennes->classementsSequences($classe, $trimestre);
 
         // Au primaire l'absence se compte en journées déduites des appels :
         // calculées ici en un bloc pour toute la classe, plutôt qu'une requête
@@ -125,7 +131,7 @@ class BulletinPrimaireService extends BaseService
             'eleves' => $elevesDuDocument
                 ->map(fn (Eleve $eleve) => $parAppreciation
                     ? $this->donneesEleveMaternelle($eleve, $affectations, $sequences, $jours, $titulaireNom, $observations, $appreciationsSequence)
-                    : $this->donneesEleve($eleve, $trimestre, $affectations, $sequences, $classement, $jours, $titulaireNom, $observations, $appreciationsSequence))
+                    : $this->donneesEleve($eleve, $trimestre, $affectations, $sequences, $classement, $classementsSequences, $jours, $titulaireNom, $observations, $appreciationsSequence))
                 ->all(),
         ];
     }
@@ -169,11 +175,11 @@ class BulletinPrimaireService extends BaseService
      * Bulletin de maternelle : une ligne par volet, portant le niveau
      * d'appréciation atteint plutôt qu'une note.
      *
-     * Un trimestre compte plusieurs séquences alors que le document n'offre
-     * qu'un jeu de colonnes : on retient l'appréciation de la DERNIÈRE séquence
-     * renseignée. L'acquisition est une trajectoire — ce que le livret
-     * communique à la famille, c'est où l'enfant en est à la fin du trimestre,
-     * pas une moyenne de ses étapes.
+     * Chaque séquence du trimestre garde son propre jeu de colonnes. Les
+     * classeurs de l'enseignante portent une appréciation par séquence : les
+     * replier sur un seul jeu effaçait justement ce qui les distingue, et le
+     * livret ne montrait plus la trajectoire de l'enfant mais la seule
+     * photographie de sa dernière séquence (retour de l'école).
      *
      * @param  Collection<int, ClasseCompetence>  $affectations
      */
@@ -193,12 +199,9 @@ class BulletinPrimaireService extends BaseService
             ->with('appreciation')
             ->get();
 
-        // Rang de chaque séquence, par identifiant : c'est lui qui dit laquelle
-        // est la dernière. `flip()` sur la collection de modèles ne donnerait
-        // rien d'exploitable — il faut passer par les identifiants.
-        $rangSequence = $sequences->values()->pluck('id')->flip();
+        $colonnes = $sequences->values();
 
-        $lignes = $affectations->map(function (ClasseCompetence $cc) use ($eleve, $notes, $rangSequence, $titulaireNom, $observations, $appreciationsSequence) {
+        $lignes = $affectations->map(function (ClasseCompetence $cc) use ($eleve, $notes, $colonnes, $titulaireNom, $observations, $appreciationsSequence) {
             $competence = $cc->competence;
             $appr = $appreciationsSequence->get("{$eleve->id}:{$cc->id}") ?? [];
 
@@ -210,24 +213,26 @@ class BulletinPrimaireService extends BaseService
                 'observation' => $observations->get("{$eleve->id}:{$cc->id}")?->texte,
                 'appreciation_sequence_1' => $appr[1] ?? null,
                 'appreciation_sequence_2' => $appr[2] ?? null,
-                'volets' => collect($cc->volets())->map(function (string $volet) use ($notes, $cc, $rangSequence) {
-                    $retenue = $notes
-                        ->where('classe_competence_id', $cc->id)
-                        ->where('composante', $volet)
-                        ->sortByDesc(fn (Note $note) => $rangSequence[$note->sequence_id] ?? -1)
-                        ->first();
+                'volets' => collect($cc->volets())->map(function (string $volet) use ($notes, $cc, $colonnes) {
+                    $duVolet = $notes->where('classe_competence_id', $cc->id)->where('composante', $volet);
 
                     return [
                         'code' => $volet,
                         'libelle' => self::LIBELLES_VOLETS[$volet]['fr'],
                         'libelle_en' => self::LIBELLES_VOLETS[$volet]['en'],
-                        'appreciation' => $retenue?->appreciation ? [
-                            'id' => $retenue->appreciation->id,
-                            'label_fr' => $retenue->appreciation->label_fr,
-                            'label_en' => $retenue->appreciation->label_en,
-                            'emoji' => $retenue->appreciation->emoji,
-                            'couleur' => $retenue->appreciation->couleur,
-                        ] : null,
+                        // Une entrée par séquence, dans l'ordre des colonnes du
+                        // bulletin, `null` là où l'enseignante n'a rien coché.
+                        'appreciations' => $colonnes->map(function (Sequence $sequence) use ($duVolet) {
+                            $appreciation = $duVolet->firstWhere('sequence_id', $sequence->id)?->appreciation;
+
+                            return $appreciation ? [
+                                'id' => $appreciation->id,
+                                'label_fr' => $appreciation->label_fr,
+                                'label_en' => $appreciation->label_en,
+                                'emoji' => $appreciation->emoji,
+                                'couleur' => $appreciation->couleur,
+                            ] : null;
+                        })->values()->all(),
                     ];
                 })->values()->all(),
             ];
@@ -243,6 +248,7 @@ class BulletinPrimaireService extends BaseService
 
     /**
      * @param  Collection<int, ClasseCompetence>  $affectations
+     * @param  array<int, Collection<int, array{eleve_id: int, moyenne: ?float, rang: ?int}>>  $classementsSequences  indexé par identifiant de séquence
      */
     private function donneesEleve(
         Eleve $eleve,
@@ -250,6 +256,7 @@ class BulletinPrimaireService extends BaseService
         Collection $affectations,
         Collection $sequences,
         Collection $classement,
+        array $classementsSequences,
         Collection $jours,
         string $titulaireNom,
         Collection $observations,
@@ -306,6 +313,11 @@ class BulletinPrimaireService extends BaseService
             'eleve' => $eleve,
             'lignes' => $lignes->all(),
             'moyennes_sequences' => $moyennesSequences,
+            // Un rang par séquence, dans l'ordre des colonnes du récapitulatif.
+            'rangs_sequences' => $sequences->map(
+                fn (Sequence $s) => ($classementsSequences[$s->id] ?? collect())
+                    ->firstWhere('eleve_id', $eleve->id)['rang'] ?? null
+            )->values()->all(),
             'total_obtenu' => $general['total_obtenu'],
             'total_bareme' => $general['total_bareme'],
             'moyenne_generale' => $general['moyenne'],

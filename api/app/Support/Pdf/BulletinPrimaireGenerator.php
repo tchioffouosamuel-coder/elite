@@ -297,45 +297,69 @@ class BulletinPrimaireGenerator
     }
 
     /**
-     * Grille de notes : une ligne par volet d'évaluation. Chaque séquence
-     * apporte deux colonnes — la note du volet, puis le total de la matière
-     * pour cette séquence (fusionné sur la hauteur du bloc) — avant la note
-     * trimestrielle et l'appréciation, elles aussi fusionnées.
-     */
-    /**
-     * Grille de la maternelle : une colonne par niveau d'appréciation, en-tête
-     * portant l'émoji du référentiel, et la case du niveau atteint remplie de
-     * sa couleur.
+     * Grille de la maternelle : un bloc de colonnes par séquence du trimestre,
+     * chacune portant les niveaux du référentiel, en-tête à l'émoji.
      *
-     * La couleur porte seule l'information à l'impression couleur ; on inscrit
-     * aussi l'émoji dans la case remplie pour qu'une photocopie en noir et
-     * blanc reste lisible — un bulletin circule souvent sous cette forme.
+     * Deux choix viennent d'un retour de l'école. Chaque séquence garde ses
+     * colonnes : les classeurs en portent une appréciation chacun, et les
+     * replier sur un jeu unique ne montrait plus que la dernière. Et c'est le
+     * visage qui prend la couleur du niveau, non la case : des cases pleines
+     * noyaient la grille d'aplats rouges, au point qu'on ne lisait plus qu'eux
+     * sur le bulletin.
+     *
+     * Le visage reste lisible en photocopie noir et blanc — un bulletin
+     * circule souvent sous cette forme — et la colonne où il se trouve dit le
+     * niveau même quand la couleur ne se voit plus.
      */
     private function tableauAppreciations(array $bulletin, array $donnees): string
     {
         $appreciations = collect($donnees['appreciations'] ?? [])->values();
+        $sequences = collect($donnees['sequences'] ?? [])->values();
 
         if ($appreciations->isEmpty()) {
             return '<p style="text-align:center;">Aucun niveau d\'appréciation n\'est configuré pour cet établissement.</p>';
         }
 
+        $nbSequences = max($sequences->count(), 1);
+        $nbColonnes = $appreciations->count() * $nbSequences;
+
         // Colonne « Activités » élargie (les intitulés du référentiel sont
-        // parfois longs) et colonnes de niveau resserrées : leur contenu
-        // tient en une puce colorée, elles n'ont pas besoin de 16 % chacune.
-        $wComp = 35;
-        $wEval = 20;
-        $wNiveau = max((int) round((100 - $wComp - $wEval) / max($appreciations->count(), 1)), 6);
+        // parfois longs) et colonnes de niveau resserrées : leur contenu tient
+        // en un visage. Passé six colonnes — deux séquences à trois niveaux —
+        // les deux colonnes de gauche rendent de la place : un intitulé
+        // d'activité sait passer à la ligne, un en-tête de niveau n'a plus où.
+        $wComp = $nbColonnes > 6 ? 26 : 35;
+        $wEval = $nbColonnes > 6 ? 12 : 20;
+        $wNiveau = max((int) round((100 - $wComp - $wEval) / max($nbColonnes, 1)), 4);
+        $tailleNiveau = $nbColonnes > 6 ? '1.7mm' : '2.1mm';
 
         $entete = '<tr>'
-            .'<th class="left" style="width:'.$wComp.'%;">'.$this->biEmpile('Activités', 'Activities', self::VIOLET).'</th>'
-            .'<th style="width:'.$wEval.'%;">'.$this->biEmpile('Évaluation', 'Assessment', self::VIOLET).'</th>';
+            .'<th class="left" rowspan="2" style="width:'.$wComp.'%;">'.$this->biEmpile('Activités', 'Activities', self::VIOLET).'</th>'
+            .'<th rowspan="2" style="width:'.$wEval.'%;">'.$this->biEmpile('Évaluation', 'Assessment', self::VIOLET).'</th>';
 
-        foreach ($appreciations as $appreciation) {
-            $entete .= '<th style="width:'.$wNiveau.'%;">'
-                .($appreciation->emoji ? '<span style="font-family:symbola;font-size:5mm;">'.$this->e(Appreciation::nettoyerEmoji($appreciation->emoji)).'</span><br>' : '')
-                .'<span style="font-size:2.1mm;">'
-                .$this->e($this->valeur($appreciation->label_fr, $appreciation->label_en ?: $appreciation->label_fr))
-                .'</span></th>';
+        foreach ($sequences as $sequence) {
+            $entete .= '<th colspan="'.$appreciations->count().'">'.$this->e($this->abregerSequence($sequence->libelle)).'</th>';
+        }
+
+        // Un trimestre sans séquence retenue garde malgré tout son jeu de
+        // colonnes : la grille part vide, telle que l'enseignante la remplira.
+        if ($sequences->isEmpty()) {
+            $entete .= '<th colspan="'.$appreciations->count().'">&nbsp;</th>';
+        }
+
+        $entete .= '</tr><tr>';
+
+        for ($colonne = 0; $colonne < $nbSequences; $colonne++) {
+            foreach ($appreciations as $appreciation) {
+                $entete .= '<th style="width:'.$wNiveau.'%;">'
+                    .($appreciation->emoji ? '<span style="font-family:symbola;font-size:4mm;">'.$this->e(Appreciation::nettoyerEmoji($appreciation->emoji)).'</span><br>' : '')
+                    // Libellé en graisse normale : « En cours d'acquisition »
+                    // en gras ne tenait plus dans sa colonne et se coupait au
+                    // milieu du mot. L'émoji, lui, reste la marque de l'en-tête.
+                    .'<span style="font-size:'.$tailleNiveau.';font-weight:normal;">'
+                    .$this->e($this->valeur($appreciation->label_fr, $appreciation->label_en ?: $appreciation->label_fr))
+                    .'</span></th>';
+            }
         }
 
         $entete .= '</tr>';
@@ -365,13 +389,15 @@ class BulletinPrimaireGenerator
 
                 $corps .= '<td class="volet left">'.$this->bi($volet['libelle'], $volet['libelle_en'], self::ARDOISE).'</td>';
 
-                $atteinte = $volet['appreciation']['id'] ?? null;
+                for ($colonne = 0; $colonne < $nbSequences; $colonne++) {
+                    $atteinte = $volet['appreciations'][$colonne]['id'] ?? null;
 
-                foreach ($appreciations as $appreciation) {
-                    $corps .= $appreciation->id === $atteinte
-                        ? '<td style="background-color:'.$this->e($appreciation->couleur).';color:#fff;font-family:symbola;font-size:4mm;">'
-                        .$this->e(Appreciation::nettoyerEmoji($appreciation->emoji ?? '')).'</td>'
-                        : '<td>&nbsp;</td>';
+                    foreach ($appreciations as $appreciation) {
+                        $corps .= $appreciation->id === $atteinte
+                            ? '<td style="color:'.$this->e($appreciation->couleur).';font-family:symbola;font-size:4.5mm;">'
+                            .$this->e($this->visage($appreciation)).'</td>'
+                            : '<td>&nbsp;</td>';
+                    }
                 }
 
                 $corps .= '</tr>';
@@ -379,6 +405,18 @@ class BulletinPrimaireGenerator
         }
 
         return '<table class="grille"><thead>'.$entete.'</thead><tbody>'.$corps.'</tbody></table>';
+    }
+
+    /**
+     * Visage d'un niveau. Une école qui n'a pas donné d'émoji au sien n'a pas
+     * pour autant de case à laisser vide : une pastille pleine marque alors le
+     * niveau atteint, dans sa couleur.
+     */
+    private function visage(Appreciation $appreciation): string
+    {
+        $emoji = Appreciation::nettoyerEmoji($appreciation->emoji ?? '');
+
+        return $emoji !== '' ? $emoji : '●';
     }
 
     /** Pied de la maternelle : la légende des niveaux, puis les signatures. */
@@ -442,6 +480,12 @@ class BulletinPrimaireGenerator
         return '<br><span style="font-size:2.1mm;color:'.self::ARDOISE.';">'.implode(' / ', $parties).'</span>';
     }
 
+    /**
+     * Grille de notes : une ligne par volet d'évaluation. Chaque séquence
+     * apporte deux colonnes — la note du volet, puis le total de la matière
+     * pour cette séquence (fusionné sur la hauteur du bloc) — avant la note
+     * trimestrielle et l'appréciation, elles aussi fusionnées.
+     */
     private function tableauNotes(array $bulletin, array $donnees): string
     {
         $sequences = $donnees['sequences']->values();
@@ -619,11 +663,16 @@ class BulletinPrimaireGenerator
         }
         $ligneMoy .= '<td class="value">'.$this->nombre($bulletin['moyenne_generale'] ?? null).'</td></tr>';
 
-        // Le classement n'est calculé qu'au niveau du trimestre : pas de rang
-        // par séquence isolée, pour ne pas fabriquer une donnée inexistante.
+        // Le rang de chaque séquence à côté de sa moyenne : une famille qui
+        // lit « 15,28 » veut savoir ce que cela vaut dans la classe, et la
+        // ligne restait vide alors que le classement existe
+        // ({@see \App\Services\MoyennePrimaireService::classementsSequences()}).
+        // L'effectif n'est rappelé qu'au trimestre : il est le même partout,
+        // et ces colonnes-là n'ont pas la largeur de le répéter.
         $ligneRang = '<tr><td class="pied-lbl">'.$this->bi('Rang', 'Rank').'</td>';
-        foreach ($sequences as $sequence) {
-            $ligneRang .= '<td>—</td>';
+        foreach ($sequences as $index => $sequence) {
+            $rang = $bulletin['rangs_sequences'][$index] ?? null;
+            $ligneRang .= '<td>'.($rang !== null ? $this->e((string) $rang) : '—').'</td>';
         }
         $ligneRang .= '<td class="value">'.($bulletin['rang'] ?? '—').' / '.$donnees['effectif']['total'].'</td></tr>';
 

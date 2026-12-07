@@ -219,6 +219,63 @@ class MoyennePrimaireService extends BaseService
     }
 
     /**
+     * Classement de la classe pour CHAQUE séquence du trimestre, en une seule
+     * passe sur les notes — indexé par identifiant de séquence.
+     *
+     * {@see classementSequence()} répond déjà à la question, mais une séquence
+     * à la fois : l'appeler en boucle relisait les notes de toute la classe
+     * autant de fois qu'il y a de séquences, pour un document qu'on édite par
+     * liasses de cinquante élèves. `noteCompetenceEleve()` rapporte de toute
+     * façon le total de chaque séquence d'un seul coup ; on les accumule.
+     *
+     * La moyenne de séquence est celle qu'imprime le bulletin
+     * ({@see BulletinPrimaireService}) : total de la séquence
+     * ramené sur 20 par le barème du trimestre. Rang et moyenne lus sur la même
+     * ligne du récapitulatif doivent sortir du même calcul.
+     *
+     * @return array<int, Collection<int, array{eleve_id: int, moyenne: ?float, rang: ?int}>>
+     */
+    public function classementsSequences(Classe $classe, Trimestre $trimestre): array
+    {
+        $sequences = $trimestre->sequencesRetenues();
+        $affectations = $classe->classeCompetences()->where('statut', 'actif')->with('competence')->get();
+
+        $lignes = [];
+
+        foreach ($classe->eleves()->where('statut', 'actif')->inscritAnneeActive()->get() as $eleve) {
+            $totaux = $sequences->mapWithKeys(fn (Sequence $sequence) => [$sequence->id => 0.0])->all();
+            $bareme = 0;
+
+            foreach ($affectations as $classeCompetence) {
+                $resultat = $this->noteCompetenceEleve($eleve, $classeCompetence, $trimestre);
+
+                // Compétence sans la moindre note : hors barème, comme dans
+                // {@see moyenneGeneraleEleve()}.
+                if ($resultat['note'] === null) {
+                    continue;
+                }
+
+                $bareme += $resultat['bareme'];
+
+                foreach ($sequences as $sequence) {
+                    $totaux[$sequence->id] += $resultat['totaux_sequences'][$sequence->id] ?? 0.0;
+                }
+            }
+
+            foreach ($sequences as $sequence) {
+                $lignes[$sequence->id][] = [
+                    'eleve_id' => $eleve->id,
+                    'moyenne' => $bareme > 0 ? round($totaux[$sequence->id] * 20 / $bareme, 2) : null,
+                ];
+            }
+        }
+
+        return collect($lignes)
+            ->map(fn (array $rows) => $this->moyenneService->classer(collect($rows)))
+            ->all();
+    }
+
+    /**
      * Classement de la classe pour une compétence donnée, équivalent du
      * `classementMatiere` du secondaire (sert au rang affiché par compétence).
      *

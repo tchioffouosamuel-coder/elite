@@ -16,7 +16,10 @@ use App\Models\User;
 use App\Services\AppreciationService;
 use App\Services\BulletinPrimaireService;
 use App\Support\CataloguePermissions;
+use App\Support\Pdf\BulletinPrimaireGenerator;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use ReflectionMethod;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
@@ -25,7 +28,8 @@ use Tests\TestCase;
  * Évaluation par appréciation à la maternelle.
  *
  * On n'y note pas sur vingt des enfants de trois ans : l'enseignante coche un
- * visage, et le bulletin colore la case du niveau atteint. Ni moyenne, ni rang.
+ * visage par séquence, et le bulletin l'inscrit dans la couleur de son niveau.
+ * Ni moyenne, ni rang.
  */
 class AppreciationMaternelleTest extends TestCase
 {
@@ -123,7 +127,7 @@ class AppreciationMaternelleTest extends TestCase
      * niveaux d'usage au premier accès — exactement ce que fait l'écran de
      * saisie avant d'afficher sa grille.
      */
-    private function niveaux(): \Illuminate\Database\Eloquent\Collection
+    private function niveaux(): Collection
     {
         return app(AppreciationService::class)->referentiel($this->school->id);
     }
@@ -311,10 +315,12 @@ class AppreciationMaternelleTest extends TestCase
     // -------------------------------------------------------------- Bulletin
 
     /**
-     * Le bulletin retient l'appréciation de la dernière séquence renseignée :
-     * l'acquisition est une trajectoire, le livret dit où l'enfant en est.
+     * Chaque séquence garde sa colonne : le livret montre la trajectoire de
+     * l'enfant, pas la seule photographie de sa dernière séquence. Replier les
+     * séquences sur un jeu de colonnes unique effaçait la progression que
+     * l'enseignante avait pourtant notée (retour de l'école).
      */
-    public function test_le_bulletin_retient_la_derniere_sequence_renseignee(): void
+    public function test_le_bulletin_garde_une_colonne_par_sequence(): void
     {
         $attribution = $this->attribution();
         $eleve = $this->eleve();
@@ -337,8 +343,11 @@ class AppreciationMaternelleTest extends TestCase
         $this->assertSame('appreciation', $donnees['mode']);
 
         $voletOral = collect($donnees['eleves'][0]['lignes'][0]['volets'])->firstWhere('code', 'oral');
-        $this->assertSame($acquis->id, $voletOral['appreciation']['id']);
-        $this->assertSame('#16a34a', $voletOral['appreciation']['couleur']);
+
+        $this->assertCount(2, $voletOral['appreciations']);
+        $this->assertSame($nonAcquis->id, $voletOral['appreciations'][0]['id']);
+        $this->assertSame($acquis->id, $voletOral['appreciations'][1]['id']);
+        $this->assertSame('#16a34a', $voletOral['appreciations'][1]['couleur']);
     }
 
     /** Ni moyenne, ni rang, ni total : la maternelle ne classe pas ses élèves. */
@@ -355,7 +364,7 @@ class AppreciationMaternelleTest extends TestCase
         $this->assertArrayNotHasKey('total_obtenu', $bulletin);
     }
 
-    /** Un volet non renseigné reste vide : aucune case ne se colore par défaut. */
+    /** Un volet non renseigné reste vide : aucun visage ne s'inscrit par défaut. */
     public function test_un_volet_non_renseigne_n_a_pas_d_appreciation(): void
     {
         $this->attribution();
@@ -364,8 +373,44 @@ class AppreciationMaternelleTest extends TestCase
         $donnees = app(BulletinPrimaireService::class)->donneesClasse($this->classe->fresh(), $this->trimestre);
 
         foreach ($donnees['eleves'][0]['lignes'][0]['volets'] as $volet) {
-            $this->assertNull($volet['appreciation']);
+            $this->assertSame([null, null], $volet['appreciations']);
         }
+    }
+
+    /**
+     * Le visage prend la couleur du niveau, la case reste blanche : des cases
+     * pleines noyaient la grille d'aplats rouges, au point qu'on ne lisait plus
+     * qu'eux sur le bulletin (retour de l'école).
+     */
+    public function test_le_visage_se_colore_sans_remplir_la_case(): void
+    {
+        $attribution = $this->attribution();
+        $eleve = $this->eleve();
+        $nonAcquis = $this->niveaux()->values()[2];
+
+        $this->actingAs($this->admin, 'sanctum')
+            ->postJson("/api/v1/classe-competences/{$attribution->id}/notes-primaire", [
+                'notes' => [[
+                    'eleve_id' => $eleve->id,
+                    'sequence_id' => $this->sequence1->id,
+                    'composante' => 'oral',
+                    'appreciation_id' => $nonAcquis->id,
+                ]],
+            ])
+            ->assertOk();
+
+        $donnees = app(BulletinPrimaireService::class)->donneesClasse($this->classe->fresh(), $this->trimestre);
+
+        $generateur = new BulletinPrimaireGenerator;
+        $generateur->build($donnees);
+        $grille = (new ReflectionMethod($generateur, 'html'))->invoke($generateur, $donnees);
+
+        $this->assertStringContainsString('color:'.$nonAcquis->couleur.';font-family:symbola', $grille);
+        $this->assertStringNotContainsString('background-color:'.$nonAcquis->couleur, $grille);
+
+        // Et un bloc de colonnes par séquence, en-tête abrégé à l'appui.
+        $this->assertStringContainsString('Seq. 1', $grille);
+        $this->assertStringContainsString('Seq. 2', $grille);
     }
 
     public function test_le_bulletin_de_maternelle_s_edite_en_pdf(): void

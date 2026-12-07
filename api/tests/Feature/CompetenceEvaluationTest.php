@@ -15,6 +15,7 @@ use App\Models\School;
 use App\Models\Sequence;
 use App\Models\Trimestre;
 use App\Models\User;
+use App\Services\BulletinPrimaireService;
 use App\Services\MoyennePrimaireService;
 use App\Support\CataloguePermissions;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -375,6 +376,56 @@ class CompetenceEvaluationTest extends TestCase
 
     // -------------------------------------------------------------- Bulletin
 
+    /**
+     * Le récapitulatif donne une moyenne par séquence : il doit donner le rang
+     * qui va avec. La ligne restait vide, et l'école la lisait comme une donnée
+     * manquante — à juste titre, le classement existe.
+     *
+     * Deux élèves qui échangent leur place d'une séquence à l'autre : seul un
+     * rang calculé séquence par séquence le montre.
+     */
+    public function test_le_bulletin_donne_le_rang_de_chaque_sequence(): void
+    {
+        $sequence2 = Sequence::create([
+            'trimestre_id' => $this->trimestre->id, 'libelle' => 'Séquence 2', 'ordre' => 2,
+        ]);
+
+        $attribution = $this->attribuer($this->competence());
+
+        $premier = $this->eleve('ELEVE PREMIER');
+        $second = $this->eleve('ELEVE SECOND');
+
+        $notes = [];
+        foreach ([
+            [$premier, $this->sequence, [10, 5, 5]],
+            [$second, $this->sequence, [2, 1, 1]],
+            [$premier, $sequence2, [2, 1, 1]],
+            [$second, $sequence2, [10, 5, 5]],
+        ] as [$eleve, $sequence, $valeurs]) {
+            foreach (['oral', 'ecrit', 'savoir_etre'] as $i => $composante) {
+                $notes[] = [
+                    'eleve_id' => $eleve->id, 'sequence_id' => $sequence->id,
+                    'composante' => $composante, 'valeur' => $valeurs[$i],
+                ];
+            }
+        }
+
+        $this->actingAs($this->admin, 'sanctum')
+            ->postJson("/api/v1/classe-competences/{$attribution->id}/notes-primaire", ['notes' => $notes])
+            ->assertOk();
+
+        $donnees = app(BulletinPrimaireService::class)
+            ->donneesClasse($this->classe->fresh(), $this->trimestre);
+
+        $bulletins = collect($donnees['eleves'])->keyBy(fn (array $bulletin) => $bulletin['eleve']->id);
+
+        $this->assertSame([1, 2], $bulletins[$premier->id]['rangs_sequences']);
+        $this->assertSame([2, 1], $bulletins[$second->id]['rangs_sequences']);
+
+        // Le rang suit la moyenne imprimée sur la même ligne du récapitulatif.
+        $this->assertSame([20.0, 4.0], $bulletins[$premier->id]['moyennes_sequences']);
+    }
+
     /** Le bulletin liste les compétences, pas les matières qu'elles recouvrent. */
     public function test_le_bulletin_affiche_les_competences(): void
     {
@@ -384,7 +435,7 @@ class CompetenceEvaluationTest extends TestCase
         $eleve = $this->eleve('ELEVE UN');
 
         $this->attribuer($competence);
-        $donnees = app(\App\Services\BulletinPrimaireService::class)
+        $donnees = app(BulletinPrimaireService::class)
             ->donneesClasse($this->classe->fresh(), $this->trimestre);
 
         $lignes = $donnees['eleves'][0]['lignes'];
@@ -418,7 +469,7 @@ class CompetenceEvaluationTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.lignes.0.observation', $texte);
 
-        $donnees = app(\App\Services\BulletinPrimaireService::class)
+        $donnees = app(BulletinPrimaireService::class)
             ->donneesClasse($this->classe->fresh(), $this->trimestre);
 
         $this->assertSame($texte, $donnees['eleves'][0]['lignes'][0]['observation']);
@@ -749,7 +800,7 @@ class CompetenceEvaluationTest extends TestCase
         $this->attribuer($competence, [
             'repartition_volets' => ['oral' => 10, 'ecrit' => 10, 'savoir_etre' => 0],
         ]);
-        $donnees = app(\App\Services\BulletinPrimaireService::class)
+        $donnees = app(BulletinPrimaireService::class)
             ->donneesClasse($this->classe->fresh(), $this->trimestre);
 
         $voletsAffiches = collect($donnees['eleves'][0]['lignes'][0]['volets'])->pluck('code')->all();
