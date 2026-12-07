@@ -18,6 +18,7 @@ use App\Models\User;
 use App\Services\BulletinPrimaireService;
 use App\Services\MoyennePrimaireService;
 use App\Support\CataloguePermissions;
+use App\Support\Pdf\BulletinPrimaireGenerator;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
@@ -375,6 +376,50 @@ class CompetenceEvaluationTest extends TestCase
     }
 
     // -------------------------------------------------------------- Bulletin
+
+    /**
+     * Sigles officiels du système camerounais, les mêmes qu'au secondaire.
+     * L'école lisait « CA / CBA / CNA » sur un bulletin et « A / ECA / A+ »
+     * sur l'autre pour la même compétence acquise : le primaire s'était doté
+     * d'abréviations françaises maison, que rien ne reliait au reste.
+     */
+    public function test_la_competence_porte_les_sigles_officiels(): void
+    {
+        $moyennes = app(MoyennePrimaireService::class);
+
+        $this->assertSame('EXPERT', $moyennes->appreciationCompetence(17, 20));
+        $this->assertSame('CA', $moyennes->appreciationCompetence(13, 20));
+        $this->assertSame('CBA', $moyennes->appreciationCompetence(10.5, 20));
+        $this->assertSame('CNA', $moyennes->appreciationCompetence(8, 20));
+
+        $competence = $this->competence();
+        $attribution = $this->attribuer($competence);
+        $eleve = $this->eleve('ELEVE SIGLE');
+
+        $this->actingAs($this->admin, 'sanctum')
+            ->postJson("/api/v1/classe-competences/{$attribution->id}/notes-primaire", [
+                'notes' => [
+                    ['eleve_id' => $eleve->id, 'sequence_id' => $this->sequence->id, 'composante' => 'oral', 'valeur' => 7],
+                    ['eleve_id' => $eleve->id, 'sequence_id' => $this->sequence->id, 'composante' => 'ecrit', 'valeur' => 4],
+                    ['eleve_id' => $eleve->id, 'sequence_id' => $this->sequence->id, 'composante' => 'savoir_etre', 'valeur' => 2],
+                ],
+            ])
+            ->assertOk();
+
+        $donnees = app(BulletinPrimaireService::class)
+            ->donneesClasse($this->classe->fresh(['school']), $this->trimestre);
+
+        $this->assertSame('CA', $donnees['eleves'][0]['lignes'][0]['appreciation']);
+
+        $generateur = new BulletinPrimaireGenerator;
+        $generateur->build($donnees);
+        $html = (new \ReflectionMethod($generateur, 'html'))->invoke($generateur, $donnees);
+
+        // La légende du pied explique les sigles que porte la colonne.
+        $this->assertStringContainsString('CBA', $html);
+        $this->assertStringContainsString('CNA', $html);
+        $this->assertStringNotContainsString('ECA', $html);
+    }
 
     /**
      * Le récapitulatif donne une moyenne par séquence : il doit donner le rang

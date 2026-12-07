@@ -476,7 +476,14 @@ class MoyennePrimaireService extends BaseService
      * atteint — logique d'archange (`$perc = ($tterm / $no) * 100`), dont les
      * conditions se chevauchaient dans le legacy et sont ici remises à plat.
      *
-     * NA = Non Acquis, ECA = En Cours d'Acquisition, A = Acquis, A+ = Expert.
+     * Les sigles sont ceux du système camerounais, déjà portés par le
+     * bulletin du secondaire (`BulletinGenerator::legendeSigles()`) :
+     * CNA = Competency Not Acquired, CBA = Competency Being Acquired,
+     * CA = Competency Acquired, EXPERT au-delà. Le primaire s'en écartait
+     * avec des abréviations françaises maison (NA, ECA, A, A+) que l'école
+     * a signalées : deux jeux de sigles rendent incomparables deux bulletins
+     * de la même maison. Ils ne se traduisent pas — c'est le code qui relie
+     * la cellule à la légende du bas de page.
      */
     public function appreciationCompetence(?float $note, int $bareme): string
     {
@@ -487,10 +494,10 @@ class MoyennePrimaireService extends BaseService
         $pourcentage = $note / $bareme * 100;
 
         return match (true) {
-            $pourcentage >= 80 => 'A+',
-            $pourcentage >= 60 => 'A',
-            $pourcentage >= 50 => 'ECA',
-            default => 'NA',
+            $pourcentage >= 80 => 'EXPERT',
+            $pourcentage >= 60 => 'CA',
+            $pourcentage >= 50 => 'CBA',
+            default => 'CNA',
         };
     }
 

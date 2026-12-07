@@ -4,6 +4,7 @@ namespace App\Support\Pdf;
 
 use App\Models\Appreciation;
 use App\Models\Setting;
+use App\Services\MoyennePrimaireService;
 use App\Services\SettingsCatalog;
 use App\Services\VisaComposeService;
 use App\Support\LangueDocument;
@@ -64,12 +65,15 @@ class BulletinPrimaireGenerator
 
     private const SANS_BORDURE = 'border:none;';
 
-    /** Code couleur des appréciations par compétence. */
+    /**
+     * Code couleur des appréciations par compétence, par sigle officiel
+     * ({@see MoyennePrimaireService::appreciationCompetence()}).
+     */
     private const COULEURS_APPRECIATION = [
-        'A+' => '#15803d',
-        'A' => '#166534',
-        'ECA' => '#b45309',
-        'NA' => '#dc2626',
+        'EXPERT' => '#15803d',
+        'CA' => '#166534',
+        'CBA' => '#b45309',
+        'CNA' => '#dc2626',
     ];
 
     /**
@@ -713,14 +717,16 @@ class BulletinPrimaireGenerator
         // Matières et Évaluation reçoivent le maximum : ce sont les deux
         // colonnes dont le contenu (intitulé de matière, libellé de volet) ne
         // doit jamais retourner à la ligne. Le reste — notes chiffrées, codes
-        // courts (A+/A/ECA/NA) — n'a besoin que d'une fraction de cette largeur,
+        // courts (EXPERT/CA/CBA/CNA) — n'a besoin que d'une fraction de cette largeur,
         // d'où des libellés d'en-tête eux-mêmes abrégés (Seq., Appr.) pour ne
         // pas forcer une colonne plus large que son contenu.
         $wEval = 14;
         $wSeqNote = 6;
         $wSeqTotal = 6;
         $wTrim = 8;
-        $wAppr = 7;
+        // « EXPERT » est le plus long des quatre sigles : à 7 % il se repliait
+        // sur deux lignes et grandissait toute la rangée de la compétence.
+        $wAppr = 9;
         // « Observations » tient sur une largeur fixe et modeste : c'est une
         // colonne souvent vide, et chaque point qu'elle prenait allongeait les
         // intitulés de matière sur trois ou quatre lignes — de quoi pousser le
@@ -841,15 +847,26 @@ class BulletinPrimaireGenerator
     private function piedGauche(): string
     {
         $codes = '<div class="codes-titre">'.$this->bi("Codes d'appréciation", 'Assessment codes').'</div>'
-            .'<div class="codes-l"><b>A+</b> '.$this->e($this->valeur('Expert (≥ 80 % du barème)', 'Expert (≥ 80% of the scale)')).'</div>'
-            .'<div class="codes-l"><b>A</b> '.$this->e($this->valeur('Compétence Acquise (≥ 60 %)', 'Competency Acquired (≥ 60%)')).'</div>'
-            .'<div class="codes-l"><b>ECA</b> '.$this->e($this->valeur("En Cours d'Acquisition (≥ 50 %)", 'Being Acquired (≥ 50%)')).'</div>'
-            .'<div class="codes-l"><b>NA</b> '.$this->e($this->valeur('Non Acquis (< 50 %)', 'Not Acquired (< 50%)')).'</div>';
+            .$this->codeLegende('EXPERT', 'Expert (≥ 80 % du barème)', 'Expert (≥ 80% of the scale)')
+            .$this->codeLegende('CA', 'Compétence Acquise (≥ 60 %)', 'Competency Acquired (≥ 60%)')
+            .$this->codeLegende('CBA', "En Cours d'Acquisition (≥ 50 %)", 'Competency Being Acquired (≥ 50%)')
+            .$this->codeLegende('CNA', 'Non Acquis (< 50 %)', 'Competency Not Acquired (< 50%)');
 
         return '<table class="pied-bloc"><tr><td colspan="2" class="codes-cell">'.$codes.'</td></tr>'
             .'<tr><td class="sign-lbl">'.$this->biEmpile("L'Enseignant", 'Class teacher', self::ACCENT).'</td>'
             .'<td class="sign-lbl">Parent</td></tr>'
             .'<tr><td class="zone">&nbsp;</td><td class="zone">&nbsp;</td></tr></table>';
+    }
+
+    /**
+     * Une ligne de la légende : le sigle, puis sa glose dans la langue du
+     * document. Le sigle porte la couleur qu'il a dans la colonne « Appr. »,
+     * pour qu'on relie l'un à l'autre d'un coup d'œil.
+     */
+    private function codeLegende(string $code, string $fr, string $en): string
+    {
+        return '<div class="codes-l"><b style="color:'.(self::COULEURS_APPRECIATION[$code] ?? '#333').';">'
+            .$this->e($code).'</b> '.$this->e($this->valeur($fr, $en)).'</div>';
     }
 
     /** Récapitulatif Total/Moyenne/Rang par séquence puis pour le trimestre, et appréciation générale. */
