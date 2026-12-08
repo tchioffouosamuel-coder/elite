@@ -10,6 +10,7 @@ use App\Models\Note;
 use App\Models\NoteAutorisation;
 use App\Models\ObservationEvaluation;
 use App\Models\Sequence;
+use App\Models\Setting;
 use App\Models\Trimestre;
 use App\Models\User;
 use App\Services\Concerns\DetecteConflitsRemplacement;
@@ -396,6 +397,10 @@ class NoteService extends BaseService
             return false;
         }
 
+        if (! self::verrouSequenceComplete((int) $classeMatiere->classe->school_id)) {
+            return true;
+        }
+
         $remplissage = $this->remplissage($classeMatiere, $sequenceId);
 
         // Rien d'attendu (classe sans élève inscrit sur l'année active) :
@@ -409,6 +414,26 @@ class NoteService extends BaseService
             ->where('personnel_id', $user->personnel->id)
             ->whereNull('consommee_le')
             ->exists();
+    }
+
+    /**
+     * L'établissement verrouille-t-il une séquence dès qu'elle est complète ?
+     *
+     * Oui par défaut — c'est le comportement historique. Une école qui le
+     * désactive s'en remet à la validation du trimestre, qui ferme la saisie
+     * pour tout le monde hors direction ({@see Sequence::verifierSaisieNotes()}) :
+     * ses enseignants ajustent librement jusque-là, sans quémander une
+     * dérogation à chaque retouche. Partagé avec le primaire
+     * ({@see NotePrimaireService::peutModifierSequence()}), le réglage étant
+     * porté par l'école et non par le sous-système.
+     */
+    public static function verrouSequenceComplete(int $schoolId): bool
+    {
+        return Setting::get(
+            $schoolId,
+            'verrou_sequence_complete',
+            SettingsCatalog::default('verrou_sequence_complete'),
+        ) !== 'non';
     }
 
     /**

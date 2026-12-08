@@ -12,8 +12,10 @@ use App\Models\Personnel;
 use App\Models\Preinscription;
 use App\Models\School;
 use App\Models\Sequence;
+use App\Models\Setting;
 use App\Models\Trimestre;
 use App\Models\User;
+use App\Services\SettingsCatalog;
 use App\Support\CataloguePermissions;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Spatie\Permission\Models\Permission;
@@ -125,6 +127,38 @@ class NoteAutorisationTest extends TestCase
         ])->assertForbidden();
 
         $this->assertDatabaseHas('notes', ['eleve_id' => $this->eleve->id, 'valeur' => 12]);
+    }
+
+    /**
+     * Demande d'Elites-tech : les ajustements arrivent tout au long du
+     * trimestre, et quémander une dérogation à chaque retouche n'avait pas de
+     * sens pour eux. L'école choisit donc lequel des deux verrous la protège —
+     * celui-ci, ou la seule validation du trimestre. Réglé par établissement :
+     * une école du groupe peut le garder pendant qu'une autre s'en passe.
+     */
+    public function test_l_ecole_peut_renoncer_au_verrou_de_sequence_complete(): void
+    {
+        Setting::set($this->school->id, 'verrou_sequence_complete', 'non');
+
+        $this->actingAs($this->prof, 'sanctum')->postJson($this->url(), [
+            'sequence_id' => $this->sequence->id,
+            'notes' => [['eleve_id' => $this->eleve->id, 'valeur' => 12]],
+        ])->assertOk();
+
+        // La séquence est complète, mais le verrou est levé : l'enseignant
+        // ajuste sans dérogation, jusqu'à la validation du trimestre.
+        $this->postJson($this->url(), [
+            'sequence_id' => $this->sequence->id,
+            'notes' => [['eleve_id' => $this->eleve->id, 'valeur' => 15]],
+        ])->assertOk();
+
+        $this->assertDatabaseHas('notes', ['eleve_id' => $this->eleve->id, 'valeur' => 15]);
+    }
+
+    /** Le verrou reste posé par défaut : aucune école ne le perd sans l'avoir décidé. */
+    public function test_le_verrou_reste_pose_par_defaut(): void
+    {
+        $this->assertSame('oui', SettingsCatalog::default('verrou_sequence_complete'));
     }
 
     public function test_la_direction_ne_modifie_jamais_les_notes_elle_meme(): void

@@ -12,6 +12,7 @@ use App\Models\Personnel;
 use App\Models\Preinscription;
 use App\Models\School;
 use App\Models\Sequence;
+use App\Models\Setting;
 use App\Models\Trimestre;
 use App\Models\User;
 use App\Support\CataloguePermissions;
@@ -134,6 +135,25 @@ class NoteAutorisationPrimaireTest extends TestCase
             ->assertForbidden();
 
         $this->assertDatabaseHas('notes', ['eleve_id' => $this->eleve->id, 'composante' => 'oral', 'valeur' => 4]);
+    }
+
+    /**
+     * Le réglage est porté par l'école, pas par le sous-système : le primaire
+     * suit la même règle que le secondaire ({@see NoteAutorisationTest}), et
+     * une école du groupe peut garder le verrou pendant qu'une autre s'en passe.
+     */
+    public function test_l_ecole_peut_renoncer_au_verrou_de_sequence_complete(): void
+    {
+        Setting::set($this->school->id, 'verrou_sequence_complete', 'non');
+
+        $this->actingAs($this->titulaire, 'sanctum')
+            ->postJson($this->url(), ['notes' => $this->notes(4)])
+            ->assertOk();
+
+        $this->postJson($this->url(), ['notes' => $this->notes(4.5)])
+            ->assertOk();
+
+        $this->assertDatabaseHas('notes', ['eleve_id' => $this->eleve->id, 'composante' => 'oral', 'valeur' => 4.5]);
     }
 
     public function test_la_direction_ne_modifie_jamais_les_notes_elle_meme(): void

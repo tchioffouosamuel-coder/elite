@@ -555,6 +555,10 @@ class NotePrimaireService extends BaseService
             return false;
         }
 
+        if (! NoteService::verrouSequenceComplete((int) $classeCompetence->classe->school_id)) {
+            return true;
+        }
+
         $remplissage = $this->remplissage($classeCompetence, $sequence);
 
         if ($remplissage['attendues'] === 0 || $remplissage['manquantes'] > 0) {

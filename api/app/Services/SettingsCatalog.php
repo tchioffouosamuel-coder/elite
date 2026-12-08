@@ -27,6 +27,25 @@ class SettingsCatalog
                 'label_fr' => 'Nombre de séquences par trimestre',
                 'label_en' => 'Sequences per term',
             ],
+            /*
+             * Une séquence entièrement notée se verrouille : l'enseignant ne
+             * peut plus la reprendre sans une dérogation ponctuelle de la
+             * direction ({@see \App\Services\NoteService::peutModifierSequence()}).
+             * C'est le garde-fou contre la réécriture d'une note déjà
+             * communiquée — mais une école dont les ajustements arrivent au
+             * long du trimestre y voit une entrave, puisque la validation du
+             * trimestre ferme déjà la saisie pour de bon. Réglage par école :
+             * elle choisit lequel des deux verrous la protège.
+             */
+            [
+                'key' => 'verrou_sequence_complete',
+                'groupe' => 'evaluations',
+                'type' => 'select',
+                'options' => ['oui', 'non'],
+                'default' => 'oui',
+                'label_fr' => 'Verrouiller une séquence dès qu\'elle est complète',
+                'label_en' => 'Lock a sequence once it is complete',
+            ],
             [
                 'key' => 'empty_cancel',
                 'groupe' => 'evaluations',
@@ -300,7 +319,7 @@ class SettingsCatalog
                 'type' => 'select',
                 'options' => ['non', 'oui'],
                 'default' => 'non',
-                'label_fr' => "Autoriser les parents à ajouter la photo de leur enfant",
+                'label_fr' => 'Autoriser les parents à ajouter la photo de leur enfant',
                 'label_en' => 'Allow parents to upload their child\'s photo',
             ],
             // Configurables ici plutôt que dans `.env` : un mot de passe par
