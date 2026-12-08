@@ -2,12 +2,13 @@
 
 namespace App\Http\Controllers\Api\V1;
 
-use App\Exports\NoteExport;
+use App\Exports\NoteClasseurExport;
 use App\Helpers\ApiResponse;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\BulkSaveNotesRequest;
 use App\Models\ClasseMatiere;
 use App\Models\Sequence;
+use App\Models\Trimestre;
 use App\Services\NoteService;
 use App\Support\Tenant;
 use Illuminate\Http\JsonResponse;
@@ -85,19 +86,19 @@ class NoteController extends Controller
             return ApiResponse::forbidden("Vous n'êtes pas l'enseignant assigné à cette matière pour cette classe.");
         }
 
-        $request->validate(['file' => ['required', 'file', 'mimes:xlsx,xls,csv'], 'sequence_id' => ['required', 'integer']]);
+        $request->validate(['file' => ['required', 'file', 'mimes:xlsx,xls,csv']]);
 
-        $sequence = Sequence::whereHas(
-            'trimestre.anneeScolaire',
-            fn ($q) => $q->whereIn('school_id', Tenant::schoolIds())
-        )->findOrFail($request->integer('sequence_id'));
+        $trimestre = $this->resoudreTrimestre($request, $classeMatiere->classe->school_id);
 
-        if (! $this->service->peutModifierSequence($request->user(), $classeMatiere, $sequence->id)) {
-            return ApiResponse::forbidden('Les notes de cette séquence sont déjà complètes : demandez une autorisation de modification à la direction.');
+        if (! $trimestre) {
+            return ApiResponse::error('Aucun trimestre actif pour cet établissement.', 422);
         }
 
-        $result = $this->service->importFromExcel(
-            $classeMatiere->classe->school_id, $classeMatiere, $sequence->id, $request->user(), $request->file('file'),
+        // Le classeur couvre tout le trimestre : le verrou de séquence et la
+        // dérogation sont appliqués colonne par colonne dans le service, qui
+        // seul sait lesquelles le fichier renseigne.
+        $result = $this->service->importerClasseurTrimestre(
+            $classeMatiere, $trimestre, $request->user(), $request->file('file'),
             $request->boolean('confirmer_remplacement'),
         );
 
@@ -110,10 +111,6 @@ class NoteController extends Controller
                 409,
                 ['conflits' => $result['conflits'], 'failed' => $result['failed'], 'errors' => $result['errors']],
             );
-        }
-
-        if ($request->user()->personnel) {
-            $this->service->consommerAutorisation($classeMatiere, $sequence->id, $request->user()->personnel->id);
         }
 
         return ApiResponse::success($result, "{$result['imported']} note(s) importée(s).");
@@ -140,28 +137,22 @@ class NoteController extends Controller
         return ApiResponse::success(message: "L'enseignant assigné peut de nouveau modifier les notes de cette séquence.");
     }
 
-    /** Export des notes d'une affectation/séquence — colonnes alignées avec l'import. */
+    /**
+     * Classeur de notes d'une matière pour tout le trimestre — une colonne par
+     * séquence, colonnes alignées avec l'import.
+     */
     public function export(Request $request, int $classeMatiereId): BinaryFileResponse
     {
-        $classeMatiere = ClasseMatiere::forSchool(Tenant::schoolIds())->with(['classe', 'matiere'])->findOrFail($classeMatiereId);
-
-        if (! $this->service->peutSaisir($request->user(), $classeMatiere)) {
-            abort(403, "Vous n'êtes pas l'enseignant assigné à cette matière pour cette classe.");
-        }
-
-        $request->validate(['sequence_id' => ['required', 'integer']]);
-        $sequence = Sequence::whereHas(
-            'trimestre.anneeScolaire',
-            fn ($q) => $q->whereIn('school_id', Tenant::schoolIds())
-        )->findOrFail($request->integer('sequence_id'));
-
-        $nomFichier = 'notes-'.Str::slug($classeMatiere->classe->nom.'-'.$classeMatiere->matiere->nom.'-'.$sequence->libelle).'.xlsx';
-
-        return Excel::download(new NoteExport($this->service->lignesExport($classeMatiere, $sequence->id)), $nomFichier);
+        return $this->classeur($request, $classeMatiereId, pourModele: false);
     }
 
-    /** Modèle vide (matricule + nom déjà remplis, note à saisir) à téléverser via import(). */
+    /** Modèle vide (matricule + nom déjà remplis, notes à saisir) à téléverser via import(). */
     public function modele(Request $request, int $classeMatiereId): BinaryFileResponse
+    {
+        return $this->classeur($request, $classeMatiereId, pourModele: true);
+    }
+
+    private function classeur(Request $request, int $classeMatiereId, bool $pourModele): BinaryFileResponse
     {
         $classeMatiere = ClasseMatiere::forSchool(Tenant::schoolIds())->with(['classe', 'matiere'])->findOrFail($classeMatiereId);
 
@@ -169,14 +160,28 @@ class NoteController extends Controller
             abort(403, "Vous n'êtes pas l'enseignant assigné à cette matière pour cette classe.");
         }
 
-        $request->validate(['sequence_id' => ['required', 'integer']]);
-        $sequence = Sequence::whereHas(
-            'trimestre.anneeScolaire',
-            fn ($q) => $q->whereIn('school_id', Tenant::schoolIds())
-        )->findOrFail($request->integer('sequence_id'));
+        $trimestre = $this->resoudreTrimestre($request, $classeMatiere->classe->school_id);
+        abort_unless($trimestre, 422, 'Aucun trimestre actif pour cet établissement.');
 
-        $nomFichier = 'modele-notes-'.Str::slug($classeMatiere->classe->nom.'-'.$classeMatiere->matiere->nom).'.xlsx';
+        $nomFichier = ($pourModele ? 'modele-' : '')
+            .'notes-'.Str::slug($classeMatiere->classe->nom.'-'.$classeMatiere->matiere->nom.'-'.$trimestre->libelle).'.xlsx';
 
-        return Excel::download(new NoteExport($this->service->lignesExport($classeMatiere, $sequence->id, pourModele: true)), $nomFichier);
+        return Excel::download(
+            new NoteClasseurExport(
+                $this->service->lignesExportTrimestre($classeMatiere, $trimestre, $pourModele),
+                $this->service->entetesClasseur($trimestre),
+            ),
+            $nomFichier,
+        );
+    }
+
+    /** Le trimestre demandé, ou l'actif à défaut — même résolution qu'au primaire. */
+    private function resoudreTrimestre(Request $request, int $schoolId): ?Trimestre
+    {
+        $query = Trimestre::whereHas('anneeScolaire', fn ($q) => $q->where('school_id', $schoolId));
+
+        return $request->integer('trimestre_id')
+            ? (clone $query)->find($request->integer('trimestre_id'))
+            : (clone $query)->where('is_active', true)->first();
     }
 }

@@ -4,7 +4,7 @@ import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ChevronRight, Repeat, Search } from 'lucide-react'
 import { fetchClasseMatieres, fetchTrimestresPourClasse } from '@/features/pedagogie/api'
 import { useAuthStore } from '@/shared/store/authStore'
-import { peutSaisirSequence } from '../saisieSequence'
+import { colonnesImport, peutSaisirSequence } from '../saisieSequence'
 import { fetchGrilleNotes, sauvegarderNotes, fetchAppreciationsSequence, sauvegarderAppreciationsSequence, autoriserModificationNotes } from '@/features/notes/api'
 import { Input, Select, Textarea } from '@/shared/ui/Field'
 import { Button } from '@/shared/ui/Button'
@@ -16,7 +16,6 @@ import { NoteInput, messageErreurNote } from '@/shared/ui/NoteInput'
 import { AppreciationSequenceInput } from '@/shared/ui/AppreciationSequenceInput'
 import { ImportExportBar } from '@/shared/ui/ImportExportBar'
 
-const COLONNES_IMPORT_NOTES = ['Matricule', 'Nom complet', 'Note']
 
 /** Couleur douce de ligne selon la moyenne du trimestre — mêmes seuils que RemplirNotesPage / la version mobile. */
 function couleurLigne(moyenne: number | null): string | undefined {
@@ -341,39 +340,45 @@ function NotesDetail({ classeId, classeMatiereId, matiere }: NotesDetailProps) {
         <p className="text-sm text-navy-500">{matiere.enseignant?.nom_complet ?? '—'}</p>
       </div>
 
-      {sequences.length > 0 && sequenceImportId !== '' && (
+      {sequences.length > 0 && trimestreActif && (
         <div className="flex flex-wrap items-end gap-3 rounded-xl border border-navy-100 bg-white/75 p-3 shadow-soft">
-          <Select
-            label={t('import.sequence_cible')}
-            value={sequenceImportId}
-            onChange={(e) => setSequenceImportId(e.target.value ? Number(e.target.value) : '')}
-            className="max-w-48"
-          >
-            {sequences.map((s) => (
-              <option key={s.id} value={s.id}>
-                {s.libelle}
-              </option>
-            ))}
-          </Select>
           <ImportExportBar
             titreImport={t('notes.import_title')}
             importUrl={`classe-matieres/${classeMatiereId}/notes/import`}
             exportUrl={`classe-matieres/${classeMatiereId}/notes/export`}
             modeleUrl={`classe-matieres/${classeMatiereId}/notes/modele`}
-            colonnes={COLONNES_IMPORT_NOTES}
+            colonnes={colonnesImport(sequences.length)}
             nomFichier={`notes-${matiere.matiere.nom}`}
-            exportParams={{ sequence_id: sequenceImportId }}
-            extraFields={{ sequence_id: sequenceImportId }}
-            peutImporter={sequencesEditables.some((s) => s.id === sequenceImportId)}
+            exportParams={{ trimestre_id: trimestreActif.id }}
+            extraFields={{ trimestre_id: trimestreActif.id }}
+            peutImporter={sequencesEditables.length > 0}
             onImported={() => {
-              prefillFait.current.delete(Number(sequenceImportId))
-              queryClient.invalidateQueries({ queryKey: ['grille-notes', classeMatiereId, Number(sequenceImportId)] })
+              prefillFait.current.clear()
+              for (const s of sequences) {
+                queryClient.invalidateQueries({ queryKey: ['grille-notes', classeMatiereId, s.id] })
+              }
             }}
           />
-          {can('notes.autoriser') && (
-            <Button type="button" variant="secondary" onClick={autoriserModification} disabled={autorisationEnCours}>
-              {t('notes.autoriser')}
-            </Button>
+          {/* La dérogation, elle, reste accordée séquence par séquence : le
+              sélecteur ne sert plus qu'à désigner laquelle rouvrir. */}
+          {can('notes.autoriser') && sequenceImportId !== '' && (
+            <>
+              <Select
+                label={t('import.sequence_cible')}
+                value={sequenceImportId}
+                onChange={(e) => setSequenceImportId(e.target.value ? Number(e.target.value) : '')}
+                className="max-w-48"
+              >
+                {sequences.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.libelle}
+                  </option>
+                ))}
+              </Select>
+              <Button type="button" variant="secondary" onClick={autoriserModification} disabled={autorisationEnCours}>
+                {t('notes.autoriser')}
+              </Button>
+            </>
           )}
         </div>
       )}

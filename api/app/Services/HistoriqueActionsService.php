@@ -66,9 +66,17 @@ class HistoriqueActionsService
         $contexte = $request->route()->parameters();
         $import = isset(ImportsAnnulables::ROUTES[$route]);
         if ($request->routeIs('api.v1.notes.bulk-store', 'api.v1.notes.import', 'api.v1.notes-primaire.bulk-store')) {
-            $contexte['sequence_ids'] = $request->routeIs('api.v1.notes.bulk-store', 'api.v1.notes.import')
-                ? [$request->integer('sequence_id')]
-                : collect($request->input('notes', []))->pluck('sequence_id')->map(fn ($id) => (int) $id)->unique()->values()->all();
+            $contexte['sequence_ids'] = match (true) {
+                $request->routeIs('api.v1.notes.bulk-store') => [$request->integer('sequence_id')],
+                // Le classeur d'une matière couvre tout le trimestre : la
+                // requête ne nomme plus une séquence, ce sont les notes
+                // écrites qui disent lesquelles ont bougé.
+                $request->routeIs('api.v1.notes.import') => collect($changements)
+                    ->map(fn (array $ligne) => ($ligne['apres'] ?? $ligne['avant'])['sequence_id'] ?? null)
+                    ->filter()->map(fn ($id) => (int) $id)->unique()->sort()->values()->all(),
+                default => collect($request->input('notes', []))
+                    ->pluck('sequence_id')->map(fn ($id) => (int) $id)->unique()->values()->all(),
+            };
         }
         $schoolId = $request->attributes->get('historique.school_id') ?? Tenant::schoolId();
         $ecoles = [];

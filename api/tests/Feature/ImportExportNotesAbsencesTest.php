@@ -138,11 +138,13 @@ class ImportExportNotesAbsencesTest extends TestCase
 
         Excel::fake();
         $this->actingAs($this->admin, 'sanctum')
-            ->get("/api/v1/classe-matieres/{$attribution->id}/notes/export?sequence_id={$this->sequence->id}")
+            ->get("/api/v1/classe-matieres/{$attribution->id}/notes/export?trimestre_id={$this->trimestre->id}")
             ->assertOk();
+        // Une colonne par séquence retenue du trimestre, comme au primaire.
         Excel::assertDownloaded(
-            'notes-6e-a-mathematiques-sequence-1.xlsx',
-            fn ($export) => $export->collection()->count() === 1,
+            'notes-6e-a-mathematiques-trimestre-1.xlsx',
+            fn ($export) => $export->collection()->count() === 1
+                && $export->headings() === ['Matricule', 'Nom complet', 'Note S1'],
         );
     }
 
@@ -156,10 +158,10 @@ class ImportExportNotesAbsencesTest extends TestCase
 
         Excel::fake();
         $this->actingAs($this->admin, 'sanctum')
-            ->get("/api/v1/classe-matieres/{$attribution->id}/notes/modele?sequence_id={$this->sequence->id}")
+            ->get("/api/v1/classe-matieres/{$attribution->id}/notes/modele?trimestre_id={$this->trimestre->id}")
             ->assertOk();
         Excel::assertDownloaded(
-            'modele-notes-6e-a-mathematiques.xlsx',
+            'modele-notes-6e-a-mathematiques-trimestre-1.xlsx',
             fn ($export) => $export->collection()->first()[2] === null,
         );
     }
@@ -170,8 +172,8 @@ class ImportExportNotesAbsencesTest extends TestCase
 
         $this->actingAs($this->admin, 'sanctum')
             ->post("/api/v1/classe-matieres/{$attribution->id}/notes/import", [
-                'sequence_id' => $this->sequence->id,
-                'file' => $this->fichierNotes("matricule,note\n{$eleve->matricule},15\n"),
+                'trimestre_id' => $this->trimestre->id,
+                'file' => $this->fichierNotes("matricule,note s1\n{$eleve->matricule},15\n"),
             ], ['Accept' => 'application/json'])
             ->assertOk()
             ->assertJsonPath('data.imported', 1)
@@ -183,16 +185,69 @@ class ImportExportNotesAbsencesTest extends TestCase
         ]);
     }
 
+    /**
+     * Demande de l'école : un enseignant du secondaire tenait deux fichiers de
+     * front, un par séquence, alors que les retouches de la première arrivent
+     * encore pendant la seconde. Le classeur en porte désormais autant de
+     * colonnes qu'il y a de séquences, comme au primaire.
+     */
+    public function test_un_seul_classeur_porte_les_deux_sequences(): void
+    {
+        [$attribution, $eleve] = $this->classeMatiere($this->enseignant('Prof Deux Seq', 'prof.deuxseq@test.local'));
+        $sequence2 = Sequence::create([
+            'trimestre_id' => $this->trimestre->id, 'libelle' => 'Séquence 2', 'ordre' => 2,
+        ]);
+
+        $this->actingAs($this->admin, 'sanctum')
+            ->post("/api/v1/classe-matieres/{$attribution->id}/notes/import", [
+                'trimestre_id' => $this->trimestre->id,
+                'file' => $this->fichierNotes("matricule,note s1,note s2\n{$eleve->matricule},12,16\n"),
+            ], ['Accept' => 'application/json'])
+            ->assertOk()
+            ->assertJsonPath('data.imported', 2);
+
+        $this->assertDatabaseHas('notes', [
+            'eleve_id' => $eleve->id, 'sequence_id' => $this->sequence->id, 'valeur' => 12,
+        ]);
+        $this->assertDatabaseHas('notes', [
+            'eleve_id' => $eleve->id, 'sequence_id' => $sequence2->id, 'valeur' => 16,
+        ]);
+    }
+
+    /** Une colonne laissée vide ne vaut pas zéro : la séquence n'est pas touchée. */
+    public function test_une_colonne_de_sequence_vide_ne_cree_pas_de_note(): void
+    {
+        [$attribution, $eleve] = $this->classeMatiere($this->enseignant('Prof Vide', 'prof.vide@test.local'));
+        $sequence2 = Sequence::create([
+            'trimestre_id' => $this->trimestre->id, 'libelle' => 'Séquence 2', 'ordre' => 2,
+        ]);
+
+        $this->actingAs($this->admin, 'sanctum')
+            ->post("/api/v1/classe-matieres/{$attribution->id}/notes/import", [
+                'trimestre_id' => $this->trimestre->id,
+                'file' => $this->fichierNotes("matricule,note s1,note s2\n{$eleve->matricule},,16\n"),
+            ], ['Accept' => 'application/json'])
+            ->assertOk()
+            ->assertJsonPath('data.imported', 1);
+
+        $this->assertDatabaseMissing('notes', [
+            'eleve_id' => $eleve->id, 'sequence_id' => $this->sequence->id,
+        ]);
+        $this->assertDatabaseHas('notes', [
+            'eleve_id' => $eleve->id, 'sequence_id' => $sequence2->id, 'valeur' => 16,
+        ]);
+    }
+
     public function test_une_ligne_invalide_est_rapportee_sans_bloquer_les_autres(): void
     {
         [$attribution, $eleve] = $this->classeMatiere($this->enseignant('Prof Erreurs', 'prof.erreurs@test.local'));
         $autreEleve = $this->eleveInscrit($attribution->classe, 'ELEVE DEUX', '26ELITES-0002');
 
-        $contenu = "matricule,note\n{$eleve->matricule},15\n{$autreEleve->matricule},99\n";
+        $contenu = "matricule,note s1\n{$eleve->matricule},15\n{$autreEleve->matricule},99\n";
 
         $reponse = $this->actingAs($this->admin, 'sanctum')
             ->post("/api/v1/classe-matieres/{$attribution->id}/notes/import", [
-                'sequence_id' => $this->sequence->id,
+                'trimestre_id' => $this->trimestre->id,
                 'file' => $this->fichierNotes($contenu),
             ], ['Accept' => 'application/json'])
             ->assertOk()
@@ -213,7 +268,7 @@ class ImportExportNotesAbsencesTest extends TestCase
         ]);
 
         $url = "/api/v1/classe-matieres/{$attribution->id}/notes/import";
-        $corps = ['sequence_id' => $this->sequence->id, 'file' => $this->fichierNotes("matricule,note\n{$eleve->matricule},17\n")];
+        $corps = ['trimestre_id' => $this->trimestre->id, 'file' => $this->fichierNotes("matricule,note s1\n{$eleve->matricule},17\n")];
 
         $this->actingAs($this->admin, 'sanctum')->post($url, $corps, ['Accept' => 'application/json'])
             ->assertStatus(409)
@@ -224,7 +279,7 @@ class ImportExportNotesAbsencesTest extends TestCase
         $this->assertDatabaseHas('notes', ['eleve_id' => $eleve->id, 'valeur' => 12]);
 
         $corps['confirmer_remplacement'] = '1';
-        $corps['file'] = $this->fichierNotes("matricule,note\n{$eleve->matricule},17\n");
+        $corps['file'] = $this->fichierNotes("matricule,note s1\n{$eleve->matricule},17\n");
         $this->post($url, $corps, ['Accept' => 'application/json'])
             ->assertOk()
             ->assertJsonPath('data.imported', 1);
@@ -240,8 +295,8 @@ class ImportExportNotesAbsencesTest extends TestCase
 
         $this->actingAs($prof, 'sanctum')
             ->post("/api/v1/classe-matieres/{$attribution->id}/notes/import", [
-                'sequence_id' => $this->sequence->id,
-                'file' => $this->fichierNotes("matricule,note\n{$eleve->matricule},15\n"),
+                'trimestre_id' => $this->trimestre->id,
+                'file' => $this->fichierNotes("matricule,note s1\n{$eleve->matricule},15\n"),
             ], ['Accept' => 'application/json'])
             ->assertForbidden();
 

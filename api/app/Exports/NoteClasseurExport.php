@@ -2,6 +2,8 @@
 
 namespace App\Exports;
 
+use App\Services\NotePrimaireService;
+use App\Services\NoteService;
 use Illuminate\Support\Collection;
 use Maatwebsite\Excel\Concerns\FromCollection;
 use Maatwebsite\Excel\Concerns\WithHeadings;
@@ -9,13 +11,14 @@ use Maatwebsite\Excel\Concerns\WithStyles;
 use PhpOffice\PhpSpreadsheet\Worksheet\Worksheet;
 
 /**
- * Export (et modèle vide, selon ce que {@see \App\Services\NotePrimaireService::lignesExport()}
- * a produit) des notes d'une compétence pour tout le trimestre — colonnes
- * alignées avec {@see \App\Imports\NotePrimaireImport} (matricule, nom
- * complet, puis une colonne « {Volet} S{ordre} » par volet × séquence) pour
- * un aller-retour sans adaptation côté enseignant.
+ * Classeur de notes d'un trimestre : matricule, nom complet, puis une colonne
+ * par cellule à saisir — « {Volet} S{ordre} » au primaire
+ * ({@see NotePrimaireService::lignesExport()}), « Note
+ * S{ordre} » au secondaire ({@see NoteService::lignesExportTrimestre()}).
+ * Les deux sous-systèmes partagent le même gabarit : seules les colonnes
+ * changent, et l'import correspondant les relit telles quelles.
  */
-class NotePrimaireExport implements FromCollection, WithHeadings, WithStyles
+class NoteClasseurExport implements FromCollection, WithHeadings, WithStyles
 {
     /**
      * @param  Collection<int, array{matricule: ?string, nom_complet: string, cellules: array<string, mixed>}>  $lignes

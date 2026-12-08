@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Imports\NoteClasseurImport;
 use App\Imports\NoteImport;
 use App\Models\ClasseMatiere;
 use App\Models\Eleve;
@@ -9,8 +10,10 @@ use App\Models\Note;
 use App\Models\NoteAutorisation;
 use App\Models\ObservationEvaluation;
 use App\Models\Sequence;
+use App\Models\Trimestre;
 use App\Models\User;
 use App\Services\Concerns\DetecteConflitsRemplacement;
+use App\Services\Concerns\EnregistreNotesEnLot;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Maatwebsite\Excel\Facades\Excel;
@@ -18,6 +21,151 @@ use Maatwebsite\Excel\Facades\Excel;
 class NoteService extends BaseService
 {
     use DetecteConflitsRemplacement;
+    use EnregistreNotesEnLot;
+
+    /**
+     * Nom de colonne Excel d'une séquence (1-indexée) — partagé entre l'export
+     * et l'import du classeur, comme {@see NotePrimaireService::colonne()}.
+     */
+    public static function colonne(int $ordreSequence): string
+    {
+        return "Note S{$ordreSequence}";
+    }
+
+    /**
+     * En-têtes de colonnes du classeur d'un trimestre, dans l'ordre.
+     *
+     * @return list<string>
+     */
+    public function entetesClasseur(Trimestre $trimestre): array
+    {
+        return $trimestre->sequencesRetenues()->values()
+            ->map(fn ($sequence, int $rang) => self::colonne($rang + 1))->all();
+    }
+
+    /**
+     * Une ligne par élève, une colonne « Note S{ordre} » par séquence retenue
+     * du trimestre — colonnes alignées avec {@see NoteClasseurImport}.
+     *
+     * Le classeur du secondaire ne couvrait qu'une séquence à la fois, celui
+     * du primaire tout le trimestre. L'école a demandé le second partout : les
+     * retouches de la séquence 1 arrivent encore pendant la séquence 2, et
+     * l'enseignant devait tenir deux fichiers de front.
+     *
+     * @return Collection<int, array{matricule: ?string, nom_complet: string, cellules: array<string, ?float>}>
+     */
+    public function lignesExportTrimestre(ClasseMatiere $classeMatiere, Trimestre $trimestre, bool $pourModele = false): Collection
+    {
+        $sequences = $trimestre->sequencesRetenues()->values();
+
+        $notes = $pourModele ? collect() : Note::where('classe_matiere_id', $classeMatiere->id)
+            ->whereIn('sequence_id', $sequences->pluck('id'))
+            ->where('composante', 'unique')
+            ->get();
+
+        return $classeMatiere->classe->eleves()->where('statut', 'actif')->inscritAnneeActive()->orderBy('nom_complet')->get()
+            ->map(function (Eleve $eleve) use ($notes, $sequences) {
+                $cellules = [];
+
+                foreach ($sequences as $rang => $sequence) {
+                    $note = $notes->first(
+                        fn (Note $n) => $n->eleve_id === $eleve->id && $n->sequence_id === $sequence->id
+                    );
+
+                    $cellules[self::colonne($rang + 1)] = $note?->valeur !== null ? (float) $note->valeur : null;
+                }
+
+                return [
+                    'matricule' => $eleve->matricule,
+                    'nom_complet' => $eleve->nom_complet,
+                    'cellules' => $cellules,
+                ];
+            });
+    }
+
+    /**
+     * Import du classeur d'une matière pour tout le trimestre.
+     *
+     * Seules les séquences effectivement renseignées dans le fichier sont
+     * verrouillées et vérifiées : une séquence dont la saisie est fermée
+     * n'empêche pas de déposer les notes d'une autre, alors que verrouiller
+     * tout le trimestre d'office ferait refuser le classeur entier pour une
+     * colonne qu'on ne touchait même pas.
+     *
+     * @return array{imported: int, failed: int, errors: list<string>, confirmation_requise: bool, conflits: array}
+     */
+    public function importerClasseurTrimestre(
+        ClasseMatiere $classeMatiere,
+        Trimestre $trimestre,
+        User $user,
+        UploadedFile $file,
+        bool $confirmerRemplacement = false,
+    ): array {
+        $sequences = $trimestre->sequencesRetenues()->values();
+        abort_if($sequences->isEmpty(), 422, 'Aucune séquence configurée pour ce trimestre.');
+
+        $import = new NoteClasseurImport(
+            $classeMatiere->classe->eleves()->whereNotNull('matricule')->pluck('id', 'matricule'),
+            $sequences,
+        );
+
+        Excel::import($import, $file);
+
+        $lignes = $import->lignes;
+        $erreurs = $import->erreurs;
+
+        // Une séquence déjà complète reste protégée par la dérogation de la
+        // direction ({@see peutModifierSequence()}), mais elle ne fait plus
+        // refuser tout le classeur : ses colonnes sont écartées et signalées,
+        // les autres séquences passent. Refuser le fichier entier pour une
+        // colonne qu'on ne touchait peut-être même pas était le défaut du
+        // classeur par séquence que ce format remplace.
+        $verrouillees = $sequences->reject(
+            fn (Sequence $sequence) => $this->peutModifierSequence($user, $classeMatiere, $sequence->id)
+        );
+
+        if ($verrouillees->isNotEmpty()) {
+            $interdites = $verrouillees->pluck('id')->flip();
+            $touchees = collect($lignes)->pluck('sequence_id')->unique();
+
+            foreach ($verrouillees as $sequence) {
+                if ($touchees->contains($sequence->id)) {
+                    $erreurs[] = "Séquence « {$sequence->libelle} » : notes déjà complètes, "
+                        .'demandez une autorisation de modification à la direction.';
+                }
+            }
+
+            $lignes = array_values(array_filter($lignes, fn (array $ligne) => ! $interdites->has($ligne['sequence_id'])));
+        }
+
+        $renseignees = collect($lignes)->pluck('sequence_id')->unique();
+        $aVerrouiller = $renseignees->isEmpty()
+            ? $sequences->reject(fn (Sequence $sequence) => $verrouillees->contains('id', $sequence->id))->values()
+            : $sequences->whereIn('id', $renseignees)->values();
+
+        if ($aVerrouiller->isEmpty()) {
+            return ['imported' => 0, 'failed' => count($erreurs), 'errors' => $erreurs,
+                'confirmation_requise' => false, 'conflits' => []];
+        }
+
+        $resultat = $this->enregistrerLots(
+            [['affectation' => $classeMatiere, 'lignes' => $lignes]],
+            $aVerrouiller,
+            $user,
+            $confirmerRemplacement,
+            $erreurs,
+        );
+
+        // La dérogation ne vaut que pour la ressaisie qu'elle a permise :
+        // elle se consomme sur chaque séquence réellement réécrite.
+        if (! $resultat['confirmation_requise'] && $user->personnel) {
+            foreach ($renseignees as $sequenceId) {
+                $this->consommerAutorisation($classeMatiere, $sequenceId, $user->personnel->id);
+            }
+        }
+
+        return $resultat;
+    }
 
     /**
      * Grille de saisie : un élève actif de la classe par ligne, avec sa note

@@ -2,7 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1;
 
-use App\Exports\NotePrimaireExport;
+use App\Exports\NoteClasseurExport;
 use App\Helpers\ApiResponse;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Api\V1\BulkSaveNotesPrimaireRequest;
@@ -123,7 +123,7 @@ class NotePrimaireController extends Controller
         $nomFichier = 'notes-'.Str::slug($classeCompetence->classe->nom.'-'.$classeCompetence->competence->label_fr).'.xlsx';
 
         return Excel::download(
-            new NotePrimaireExport(
+            new NoteClasseurExport(
                 $this->service->lignesExport($classeCompetence, $trimestre),
                 $this->entetesCellules($classeCompetence, $trimestre),
                 $this->service->libellesAppreciations($classeCompetence),
@@ -148,7 +148,7 @@ class NotePrimaireController extends Controller
         $nomFichier = 'modele-notes-'.Str::slug($classeCompetence->classe->nom.'-'.$classeCompetence->competence->label_fr).'.xlsx';
 
         return Excel::download(
-            new NotePrimaireExport(
+            new NoteClasseurExport(
                 $this->service->lignesExport($classeCompetence, $trimestre, pourModele: true),
                 $this->entetesCellules($classeCompetence, $trimestre),
                 $this->service->libellesAppreciations($classeCompetence),
