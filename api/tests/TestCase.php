@@ -5,10 +5,25 @@ namespace Tests;
 use App\Models\AnneeScolaire;
 use App\Models\Eleve;
 use App\Models\Preinscription;
+use App\Models\Setting;
 use Illuminate\Foundation\Testing\TestCase as BaseTestCase;
 
 abstract class TestCase extends BaseTestCase
 {
+    /**
+     * Les réglages sont mémorisés pour la durée d'une requête
+     * ({@see Setting::get()}). Une propriete statique, elle, survit d'un test
+     * au suivant, là où `RefreshDatabase` remet la base à zéro — et les
+     * identifiants d'école repartant de 1, le réglage du test précédent
+     * répondrait pour la nouvelle école.
+     */
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Setting::oublierLesReglages();
+    }
+
     /**
      * Inscrit des élèves pour l'année active de leur école (préinscription
      * validée) : les listes de travail — classe, notes, bulletins, appels,

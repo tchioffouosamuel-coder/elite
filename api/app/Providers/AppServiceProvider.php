@@ -2,22 +2,24 @@
 
 namespace App\Providers;
 
+use App\Models\Setting;
+use App\Models\Tuteur;
+use App\Models\TuteurTelephone;
+use App\Models\User;
+use App\Observers\ContactsTuteurObserver;
+use App\Observers\TombstoneObserver;
 use App\Services\Paie\Bareme;
 use App\Services\Paie\BaremeMaison;
 use App\Services\Paie\BaremePaie;
-
-use App\Models\User;
-use App\Models\Tuteur;
-use App\Models\TuteurTelephone;
-use App\Observers\ContactsTuteurObserver;
-use App\Observers\TombstoneObserver;
 use App\Support\Audit\CollecteurChangements;
 use App\Support\Historique\CollecteurActions;
+use App\Support\Historique\DependancesImport;
 use App\Support\Sync\RegistreSync;
 use Dedoc\Scramble\Scramble;
 use Dedoc\Scramble\Support\Generator\OpenApi;
 use Dedoc\Scramble\Support\Generator\SecurityScheme;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Queue\Events\JobProcessing;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\ServiceProvider;
@@ -35,7 +37,7 @@ class AppServiceProvider extends ServiceProvider
          * accessible sans toucher au code — c'est le même calcul qui répond
          * devant la CNPS et le fisc.
          */
-        $this->app->bind(Bareme::class, fn() => config('paie.bareme') === 'legal'
+        $this->app->bind(Bareme::class, fn () => config('paie.bareme') === 'legal'
             ? new BaremePaie
             : new BaremeMaison);
 
@@ -43,7 +45,7 @@ class AppServiceProvider extends ServiceProvider
         // requêtes (et sous-requêtes de synchronisation) en cours.
         $this->app->singleton(CollecteurChangements::class);
         $this->app->singleton(CollecteurActions::class);
-        $this->app->singleton(\App\Support\Historique\DependancesImport::class);
+        $this->app->singleton(DependancesImport::class);
     }
 
     /**
@@ -51,6 +53,14 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        /*
+         * Les réglages sont mémorisés pour la durée d'une requête
+         * ({@see Setting::get()}). Un worker de file d'attente, lui, ne meurt
+         * pas entre deux travaux : sans cet oubli, il servirait jusqu'à son
+         * redémarrage le réglage lu au premier d'entre eux.
+         */
+        Event::listen(JobProcessing::class, static fn () => Setting::oublierLesReglages());
+
         /*
          * Chaque entité répliquée sur mobile signale ses suppressions, faute de
          * quoi un téléphone hors-ligne garderait indéfiniment des lignes

@@ -40,6 +40,11 @@ class BulletinPrimaireService extends BaseService
      */
     public function donneesClasse(Classe $classe, Trimestre $trimestre, ?array $eleveIds = null): array
     {
+        // Une liasse redemande sans cesse les mêmes notes : on les garde le
+        // temps du document, et on repart d'une mémoire vide à chaque appel
+        // pour qu'un processus persistant ne serve pas celles de la veille.
+        $this->moyennes->oublierCalculs();
+
         // `statut` qualifié : la jointure sur `competences` en apporte un second.
         $affectations = $classe->classeCompetences()->where('classe_competences.statut', 'actif')
             ->with('competence')

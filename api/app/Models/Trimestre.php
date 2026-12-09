@@ -46,9 +46,26 @@ class Trimestre extends Model
      */
     public function sequencesRetenues(): Collection
     {
+        if ($this->sequencesRetenues !== null) {
+            return $this->sequencesRetenues;
+        }
+
         $schoolId = $this->anneeScolaire?->school_id;
         $nombre = $schoolId ? (int) Setting::get($schoolId, 'num_sequences', 2) : PHP_INT_MAX;
 
-        return $this->sequences()->orderBy('ordre')->take(max($nombre, 1))->get();
+        return $this->sequencesRetenues = $this->sequences()->orderBy('ordre')->take(max($nombre, 1))->get();
     }
+
+    /**
+     * Séquences déjà lues pour CETTE instance.
+     *
+     * Le calcul d'une note de compétence appelle `sequencesRetenues()` à
+     * chaque fois, et l'édition d'une liasse de cinquante-quatre élèves le
+     * faisait donc près de six cents fois pour le même trimestre. Les
+     * séquences d'un trimestre ne bougent pas pendant qu'on imprime ; une
+     * autre instance du même trimestre les relira de toute façon.
+     *
+     * @var Collection<int, Sequence>|null
+     */
+    private ?Collection $sequencesRetenues = null;
 }

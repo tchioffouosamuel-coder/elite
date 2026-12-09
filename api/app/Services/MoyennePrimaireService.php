@@ -46,12 +46,64 @@ class MoyennePrimaireService extends BaseService
     public function __construct(private readonly MoyenneService $moyenneService) {}
 
     /**
+     * Résultats déjà calculés, le temps d'un document.
+     *
+     * Une liasse de classe demande la même note de compétence un grand nombre
+     * de fois : une fois pour le classement général, une fois pour le
+     * classement de chaque séquence, une fois pour la ligne du bulletin, une
+     * fois pour le taux de remplissage. Chacune de ces demandes relisait les
+     * notes en base. Sur une classe de cinquante-quatre élèves et onze
+     * compétences, cela faisait près de dix mille requêtes pour un seul PDF —
+     * supportable sur une base locale, ruineux dès qu'un aller-retour réseau
+     * s'y ajoute.
+     *
+     * Les notes ne bougent pas pendant qu'on imprime : on les garde.
+     *
+     * @var array<string, array{note: ?float, bareme: int, totaux_sequences: array<int, ?float>, volets: array<string, array<int, ?float>>}>
+     */
+    private array $memoNotes = [];
+
+    /** @var array<string, int> */
+    private array $memoSequencesEvaluees = [];
+
+    /**
+     * Oublie les résultats mémorisés.
+     *
+     * À appeler à l'entrée d'un document : la mémoire ne vaut que pour la
+     * durée d'un rendu, et un processus qui vit longtemps (file d'attente,
+     * serveur applicatif persistant) ne doit pas servir les notes de la
+     * veille.
+     */
+    public function oublierCalculs(): void
+    {
+        $this->memoNotes = [];
+        $this->memoSequencesEvaluees = [];
+    }
+
+    /**
      * Note d'une compétence pour le trimestre : moyenne des totaux de séquence,
      * chaque total étant la somme des volets évalués.
      *
      * @return array{note: ?float, bareme: int, totaux_sequences: array<int, ?float>, volets: array<string, array<int, ?float>>}
      */
     public function noteCompetenceEleve(Eleve $eleve, ClasseCompetence $classeCompetence, Trimestre $trimestre): array
+    {
+        // Le mode de séquence vide entre dans la clé : il change le diviseur
+        // de la moyenne ({@see MoyenneService::ignoreSequencesVides()}), donc
+        // le résultat. Sans lui, une école qui bascule le réglage et recalcule
+        // dans la même requête se verrait resservir l'ancien calcul.
+        $mode = MoyenneService::ignoreSequencesVides($eleve->school_id) ? 'ignore' : 'zero';
+        $cle = $eleve->id.':'.$classeCompetence->id.':'.$trimestre->id.':'.$mode;
+
+        return $this->memoNotes[$cle] ??= $this->calculerNoteCompetence($eleve, $classeCompetence, $trimestre);
+    }
+
+    /**
+     * Le calcul lui-même, sans la mémoire — {@see noteCompetenceEleve()}.
+     *
+     * @return array{note: ?float, bareme: int, totaux_sequences: array<int, ?float>, volets: array<string, array<int, ?float>>}
+     */
+    private function calculerNoteCompetence(Eleve $eleve, ClasseCompetence $classeCompetence, Trimestre $trimestre): array
     {
         $composantes = $classeCompetence->voletsNotes();
         $sequences = $trimestre->sequencesRetenues();
@@ -128,6 +180,14 @@ class MoyennePrimaireService extends BaseService
      * @param  Collection<int, Sequence>  $sequences
      */
     private function sequencesEvaluees(Eleve $eleve, Collection $sequences): int
+    {
+        $cle = $eleve->id.':'.$sequences->pluck('id')->sort()->implode(',');
+
+        return $this->memoSequencesEvaluees[$cle] ??= $this->compterSequencesEvaluees($eleve, $sequences);
+    }
+
+    /** @param  Collection<int, Sequence>  $sequences */
+    private function compterSequencesEvaluees(Eleve $eleve, Collection $sequences): int
     {
         return Note::where('eleve_id', $eleve->id)
             ->whereIn('sequence_id', $sequences->pluck('id'))
