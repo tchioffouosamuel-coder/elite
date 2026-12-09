@@ -169,6 +169,12 @@ class BulletinPrimaireGenerator
 
         foreach ($this->pages($donnees) as $rang => $page) {
             $mpdf->WriteHTML(($rang > 0 ? '<pagebreak />' : '').$page, HTMLParserMode::HTML_BODY);
+
+            // La photo ronde de cette page vient d'être lue par mPDF : son PNG
+            // temporaire n'a plus de raison d'attendre la fin de la liasse.
+            // Sur une grande section, c'était une cinquantaine de fichiers
+            // gardés jusqu'au bout.
+            $this->nettoyerPhotosTemporaires();
         }
     }
 
@@ -180,19 +186,27 @@ class BulletinPrimaireGenerator
     private function html(array $donnees): string
     {
         return '<!DOCTYPE html><html><head><meta charset="UTF-8">'.$this->styles().'</head><body>'
-            .implode('<pagebreak />', $this->pages($donnees))
+            .implode('<pagebreak />', iterator_to_array($this->pages($donnees), false))
             .'</body></html>';
     }
 
-    /** @return list<string> une page par élève, sans le style ni l'enveloppe */
-    private function pages(array $donnees): array
+    /**
+     * Une page par élève, produite à la demande : le générateur ne garde en
+     * mémoire que le bulletin en cours d'écriture, là où un tableau les
+     * assemblait tous avant d'en écrire un seul.
+     *
+     * @return \Generator<int, string> page suivante, sans le style ni l'enveloppe
+     */
+    private function pages(array $donnees): \Generator
     {
-        $pages = [];
+        $vide = true;
 
         $parAppreciation = ($donnees['mode'] ?? 'note') === 'appreciation';
 
         foreach ($donnees['eleves'] as $bulletin) {
-            $pages[] = $this->enTeteEcole($donnees['school'])
+            $vide = false;
+
+            yield $this->enTeteEcole($donnees['school'])
                 .($parAppreciation ? $this->titre($donnees) : $this->titrePrimaire($donnees))
                 .($parAppreciation
                     ? $this->infosEleveMaternelle($bulletin, $donnees)
@@ -207,12 +221,10 @@ class BulletinPrimaireGenerator
                     : $this->pied($bulletin, $donnees));
         }
 
-        if ($pages === []) {
-            $pages[] = $this->enTeteEcole($donnees['school'])
+        if ($vide) {
+            yield $this->enTeteEcole($donnees['school'])
                 .'<p style="text-align:center;margin-top:20mm;">Aucun élève actif dans cette classe.</p>';
         }
-
-        return $pages;
     }
 
     private function styles(): string
