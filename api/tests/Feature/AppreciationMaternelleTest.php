@@ -414,6 +414,60 @@ class AppreciationMaternelleTest extends TestCase
         $this->assertStringContainsString('2e séquence', $grille);
     }
 
+    /**
+     * Une liasse de classe entière ne doit jamais passer d'un bloc à mPDF.
+     *
+     * mPDF analyse le HTML à coups d'expressions régulières : passé
+     * `pcre.backtrack_limit`, PCRE abandonne et la génération meurt sur « The
+     * HTML code size is larger than pcre.backtrack_limit ». C'est arrivé en
+     * production dès que chaque page a grossi : une classe de maternelle de
+     * cinquante enfants dépasse le mégaoctet par défaut.
+     *
+     * Le plafond est abaissé ici le temps du test pour que trois élèves
+     * suffisent à le franchir : inutile d'en fabriquer soixante pour tenir la
+     * régression.
+     */
+    public function test_la_liasse_ne_passe_pas_d_un_bloc_a_mpdf(): void
+    {
+        $attribution = $this->attribution();
+        $acquis = $this->niveaux()->first();
+
+        foreach (['ENFANT UN', 'ENFANT DEUX', 'ENFANT TROIS'] as $nom) {
+            $eleve = $this->eleve($nom);
+
+            $this->actingAs($this->admin, 'sanctum')
+                ->postJson("/api/v1/classe-competences/{$attribution->id}/notes-primaire", [
+                    'notes' => [[
+                        'eleve_id' => $eleve->id,
+                        'sequence_id' => $this->sequence1->id,
+                        'composante' => 'oral',
+                        'appreciation_id' => $acquis->id,
+                    ]],
+                ])->assertOk();
+        }
+
+        $donnees = app(BulletinPrimaireService::class)->donneesClasse($this->classe->fresh(['school']), $this->trimestre);
+
+        // Plafond calé entre une page et la liasse entière : le document
+        // complet le dépasse, une page prise seule passe dessous. Il se
+        // déduit du rendu plutôt que d'être écrit en dur, pour que le test
+        // tienne quand les pages grossiront encore.
+        $html = (new ReflectionMethod(BulletinPrimaireGenerator::class, 'html'))
+            ->invoke(new BulletinPrimaireGenerator, $donnees);
+
+        $plafond = ini_get('pcre.backtrack_limit');
+
+        try {
+            ini_set('pcre.backtrack_limit', (string) (int) (strlen($html) * 0.6));
+
+            $pdf = (new BulletinPrimaireGenerator)->build($donnees);
+        } finally {
+            ini_set('pcre.backtrack_limit', (string) $plafond);
+        }
+
+        $this->assertStringStartsWith('%PDF', $pdf);
+    }
+
     public function test_le_bulletin_de_maternelle_s_edite_en_pdf(): void
     {
         $attribution = $this->attribution();

@@ -11,6 +11,8 @@ use App\Support\LangueDocument;
 use App\Support\LibelleTrimestre;
 use App\Support\Pdf\Concerns\RenduDocument;
 use App\Support\TitreSignataire;
+use Mpdf\HTMLParserMode;
+use Mpdf\Mpdf;
 use Mpdf\Output\Destination;
 
 /**
@@ -139,7 +141,7 @@ class BulletinPrimaireGenerator
         $mpdf->SetTitle('Bulletins '.$donnees['classe']->nom.' — '.LibelleTrimestre::fr($donnees['trimestre']));
 
         try {
-            $mpdf->WriteHTML($this->html($donnees));
+            $this->ecrire($mpdf, $donnees);
 
             return $mpdf->Output('', Destination::STRING_RETURN);
         } finally {
@@ -150,7 +152,40 @@ class BulletinPrimaireGenerator
     /** Chemin du cadre décoratif de la maternelle, nul hors maternelle ou si le thème est « aucun ». */
     private ?string $decor = null;
 
+    /**
+     * Les pages sont écrites une par une plutôt qu'en une seule chaîne.
+     *
+     * mPDF analyse le HTML à coups d'expressions régulières : passé une
+     * certaine taille, PCRE abandonne (`pcre.backtrack_limit`) et la
+     * génération échoue — « The HTML code size is larger than
+     * pcre.backtrack_limit », pour une liasse d'une quarantaine d'élèves dont
+     * chaque page est devenue plus riche. Le style est posé une fois en
+     * en-tête, puis chaque bulletin passe seul : mPDF ne voit jamais plus
+     * d'une page à la fois, quelle que soit la taille de la classe.
+     */
+    private function ecrire(Mpdf $mpdf, array $donnees): void
+    {
+        $mpdf->WriteHTML($this->styles(), HTMLParserMode::HEADER_CSS);
+
+        foreach ($this->pages($donnees) as $rang => $page) {
+            $mpdf->WriteHTML(($rang > 0 ? '<pagebreak />' : '').$page, HTMLParserMode::HTML_BODY);
+        }
+    }
+
+    /**
+     * Document complet en une chaîne — le même que celui qui part à
+     * l'impression, mais lisible d'un bloc : c'est par là que les tests
+     * inspectent le rendu.
+     */
     private function html(array $donnees): string
+    {
+        return '<!DOCTYPE html><html><head><meta charset="UTF-8">'.$this->styles().'</head><body>'
+            .implode('<pagebreak />', $this->pages($donnees))
+            .'</body></html>';
+    }
+
+    /** @return list<string> une page par élève, sans le style ni l'enveloppe */
+    private function pages(array $donnees): array
     {
         $pages = [];
 
@@ -177,9 +212,7 @@ class BulletinPrimaireGenerator
                 .'<p style="text-align:center;margin-top:20mm;">Aucun élève actif dans cette classe.</p>';
         }
 
-        return '<!DOCTYPE html><html><head><meta charset="UTF-8">'.$this->styles().'</head><body>'
-            .implode('<pagebreak />', $pages)
-            .'</body></html>';
+        return $pages;
     }
 
     private function styles(): string
