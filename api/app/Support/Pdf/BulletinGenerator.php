@@ -132,7 +132,9 @@ class BulletinGenerator
 
     private function styles(): string
     {
-        return '<style>'.$this->stylesBase().'</style>';
+        // L'habillage de la maquette de l'école, le même qu'au primaire et à
+        // la maternelle : on encadre au lieu de remplir ({@see MaquetteBulletin}).
+        return '<style>'.$this->stylesBase().MaquetteBulletin::css().'</style>';
     }
 
     /** En-tête bilingue à trois colonnes : mentions FR, logo, mentions EN. */
@@ -140,15 +142,19 @@ class BulletinGenerator
     {
         $school = $donnees['school'];
 
+        $ordinal = MaquetteBulletin::ordinalRang((int) ($donnees['trimestre']->ordre ?? 1));
+
+        [$premier, $second] = $this->langues(
+            'BULLETIN DE NOTES DU '.$ordinal['fr'].' TRIMESTRE',
+            $ordinal['en'].' TERM REPORT CARD',
+        );
+
         return $this->enTeteEcole($school)
-            .'<table class="no-border"><tr><td style="line-height:1.4;text-align:center;">'
-            .$this->biTitre(
-                'Bulletin de notes du '.LibelleTrimestre::fr($donnees['trimestre']),
-                LibelleTrimestre::en($donnees['trimestre']).' report card',
-            ).'<br>'
-            .'<span style="font-size:2.8mm;">'.$this->bi('Année scolaire', 'Academic year').' : <b>'
-            .$this->e($donnees['annee']?->libelle ?? '—').'</b></span>'
-            .'</td></tr></table>';
+            .MaquetteBulletin::titre(
+                $this->e($premier),
+                $this->e($second),
+                $this->e($donnees['annee']?->libelle ?? '—'),
+            );
     }
 
     private function infosEleve(array $bulletin, array $donnees): string
@@ -171,35 +177,25 @@ class BulletinGenerator
         $photo = $this->photoCirculaire($this->cheminImage($eleve->photo_path));
         $cellulephoto = $photo !== null
             ? '<img style="width:23mm;height:23mm;" src="'.$this->e($photo).'">'
-            : '<div style="width:22mm;height:27mm;border:1px solid gray;background:'.self::ARDOISE.';color:'.self::ACCENT
-                .';font-weight:bold;font-size:9mm;">'.$this->e($this->initiales($eleve)).'</div>';
+            // Une cellule, seule à honorer une hauteur fixe : mPDF dimensionne
+            // un bloc sur son contenu, et le cadre se réduisait aux initiales.
+            : '<table style="width:23mm;"><tr>'
+                .'<td class="photo-maq" style="width:23mm;height:23mm;font-size:7mm;">'
+                .$this->e($this->initiales($eleve)).'</td></tr></table>';
 
-        // mPDF ne propage pas la couleur posée sur <tr> jusqu'au contenu des
-        // cellules : le fond et la couleur du bandeau sont répétés sur chaque td.
-        $bandeau = 'background:'.self::ARDOISE.';color:#fff;padding:1.5mm;';
-
-        return '<table class="no-border" style="font-size:2.8mm;" width="100%">'
-            // Bandeau du nom sur une cellule fusionnée : mPDF partage les
-            // largeurs de colonnes entre toutes les lignes d'un tableau. Avec
-            // un 40 %/60 % ici et un 13 %/87 % en dessous, il arbitrait entre
-            // les deux : la colonne de la photo finissait vers 26 %, soit une
-            // vingtaine de millimètres de blanc entre la photo et le bloc
-            // d'identité. Fusionnée, cette ligne n'impose plus rien — les
-            // largeurs viennent de la ligne du bas, et le texte reprend l'espace.
-            .'<tr><td class="left" colspan="2" style="'.$bandeau.'">'
-            .'<span style="color:#fff;">'.$this->bi("Nom de l'élève", "Student's name").' : </span>'
-            .'<b style="color:#fff;font-size:4.2mm;text-transform:uppercase;">'.$this->e($eleve->nom_complet).'</b></td></tr>'
-            .'<tr><td class="left" style="width:13%;" width="13%">'.$cellulephoto.'</td>'
-            // mPDF ne fiabilise la largeur d'un tableau imbriqué que si elle est
-            // posée en attribut HTML : la seule CSS `width:100%` de la classe
-            // laissait ce bloc rétrécir à la largeur de son contenu, avec une
-            // bande vide à droite de la page.
-            .'<td class="left" style="width:87%;" width="87%">'
-            // Trois champs par ligne à largeur explicite (1/3 chacun) : sans ça,
-            // chaque cellule ne prend que la largeur de son texte et laisse une
-            // bande vide à droite de la ligne au lieu de se répartir sur toute
-            // la largeur du bloc.
-            .'<table class="no-border" style="font-size:3.1mm;" width="100%"><tr>'
+        // Pas de `no-border` sur ce tableau : la règle annule par `!important`
+        // toute bordure de cellule descendante, et l'emplacement de la photo
+        // ne pouvait plus porter la sienne. Les deux cellules la posent elles-
+        // mêmes en ligne, ce qui revient au même sans frapper leurs enfants.
+        return '<div class="cartouche-maq"><table style="font-size:2.6mm;"><tr>'
+            .'<td style="border:none;width:27mm;vertical-align:top;">'.$cellulephoto.'</td>'
+            .'<td class="left" style="border:none;">'
+            .'<div style="font-size:2.7mm;">'.$this->bi("Nom de l'élève", "Student's name", MaquetteBulletin::SECOND).' :</div>'
+            .'<div class="nom-maq">'.$this->e(mb_strtoupper($eleve->nom_complet)).'</div>'
+            // Trois champs par ligne à largeur explicite : sans ça, chaque
+            // cellule ne prend que la largeur de son texte et laisse une bande
+            // vide à droite au lieu de se répartir sur tout le bloc.
+            .'<table class="no-border" style="font-size:2.6mm;margin-top:0.5mm;" width="100%"><tr>'
             .$this->champ('Né(e) le', 'Born on', $eleve->date_naissance?->format('d/m/Y'), 32)
             .$this->champ('À', 'At', $eleve->lieu_naissance, 30)
             .$this->champ('Classe', 'Class', $classe->nom, 38)
@@ -218,23 +214,20 @@ class BulletinGenerator
             .$this->champ('Prof. principal', 'Class master', $classe->professeurPrincipal?->nom_complet, 39)
             .$this->champ('Surveillant gén.', 'Discipline master', $classe->surveillantGeneral?->nom_complet, 39)
             .'</tr></table>'
-            .'</td></tr></table>';
+            .'</td></tr></table></div>';
     }
 
     /**
+     * Champ du cartouche : libellé bilingue en vert d'eau, valeur en gras.
+     *
      * Largeurs inégales plutôt que trois colonnes fixes à 33 % : un champ
      * court comme « Sexe » (M/F) n'a pas besoin du même espace qu'« Effectif »
-     * (« M: 19 F: 1 T: 20 ») ou qu'un nom de professeur. La ligne pointillée
-     * sous la valeur absorbe ensuite ce qui reste sans jamais paraître vide —
-     * posée sur un `<span>` plutôt que sur le `<td>` : mPDF perd silencieusement
-     * toute bordure de cellule dans un tableau imbriqué (vérifié isolément),
-     * alors qu'un simple soulignement de texte y survit sans problème.
+     * (« M: 19 F: 1 T: 20 ») ou qu'un nom de professeur.
      */
     private function champ(string $fr, string $en, ?string $valeur, int $largeur = 33): string
     {
-        return '<td class="left" style="padding:0.5mm;width:'.$largeur.'%;" width="'.$largeur.'%">'
-            .'<span>'.$this->bi($fr, $en).' : </span>'
-            .'<span class="value" style="border-bottom:0.3mm dotted #9aa0a6;">'.$this->e($valeur ?: '—').'</span></td>';
+        return '<td class="left champ-maq" style="'.MaquetteBulletin::SANS_BORDURE.'width:'.$largeur.'%;" width="'.$largeur.'%">'
+            .$this->bi($fr, $en, MaquetteBulletin::SECOND).' : <b>'.$this->e($valeur ?: '—').'</b></td>';
     }
 
     /**
@@ -267,7 +260,7 @@ class BulletinGenerator
                     .'<td class="left mini">'.$this->competences($ligne['competences']).'</td>';
 
                 foreach ($ligne['notes'] as $note) {
-                    $corps .= '<td>'.$this->nombre($note).'</td>';
+                    $corps .= '<td'.$this->alerteNote($note).'>'.$this->nombre($note).'</td>';
                 }
 
                 $corps .= '<th>'.$this->nombre($ligne['moyenne']).'</th>'
@@ -281,7 +274,17 @@ class BulletinGenerator
             }
         }
 
-        return '<table>'.$entete.$corps.'</table>';
+        return '<table class="grille-maq">'.$entete.$corps.'</table>';
+    }
+
+    /**
+     * Une note sous la moyenne se lit en rouge, comme au primaire : sur une
+     * grille de douze colonnes, c'est ce qui saute aux yeux de la famille
+     * avant tout commentaire. Le barème du secondaire est toujours sur 20.
+     */
+    private function alerteNote(?float $note): string
+    {
+        return $note !== null && $note < 10.0 ? ' class="note-basse"' : '';
     }
 
     /**
@@ -328,11 +331,11 @@ class BulletinGenerator
             $this->libelleMention($bulletin['mention_conduite']),
         ])->filter()->implode(' · ') ?: '—';
 
-        return '<table><tr>'
-            .'<th style="width:25%;">'.$this->bi('Travail', 'Work', self::ARDOISE).'</th>'
-            .'<th style="width:20%;">'.$this->bi('Conduite', 'Conduct', self::ARDOISE).'</th>'
-            .'<th style="width:35%;">'.$this->bi('Appréciations', 'Remarks', self::ARDOISE).'</th>'
-            .'<th style="width:20%;">'.$this->bi('Profil classe', 'Class perf.', self::ARDOISE).'</th>'
+        return '<table class="grille-maq"><tr>'
+            .'<th style="width:25%;">'.$this->bi('Travail', 'Work', MaquetteBulletin::CADRE).'</th>'
+            .'<th style="width:20%;">'.$this->bi('Conduite', 'Conduct', MaquetteBulletin::CADRE).'</th>'
+            .'<th style="width:35%;">'.$this->bi('Appréciations', 'Remarks', MaquetteBulletin::CADRE).'</th>'
+            .'<th style="width:20%;">'.$this->bi('Profil classe', 'Class perf.', MaquetteBulletin::CADRE).'</th>'
             .'</tr><tr>'
             .'<td class="left mini">'
             .$this->bi('Total points', 'Total marks').' : <b>'.$this->nombre($bulletin['total_points']).'</b><br>'
@@ -399,7 +402,7 @@ class BulletinGenerator
             $corps .= '</tr>';
         }
 
-        $corps .= '<tr><th>'.$this->bi('Trim.', 'Term', self::ARDOISE).'</th>';
+        $corps .= '<tr><th>'.$this->bi('Trim.', 'Term', MaquetteBulletin::CADRE).'</th>';
         foreach ($trimestres as $trimestre) {
             $corps .= '<th>'.$this->nombre($trimestre['trimestre']['moyenne']).'</th>'
                 .'<th>'.$this->e((string) ($trimestre['trimestre']['rang'] ?? '—')).'</th>';
@@ -407,7 +410,7 @@ class BulletinGenerator
         $corps .= '</tr>';
 
         return '<span class="legende">'.$this->legendeSigles().'</span>'
-            .'<table>'.$entete.$corps.'</table>';
+            .'<table class="grille-maq">'.$entete.$corps.'</table>';
     }
 
     /**

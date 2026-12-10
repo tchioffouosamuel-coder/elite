@@ -62,23 +62,8 @@ class BulletinPrimaireGenerator
     /** Photo du cartouche de maternelle : plus grande que celle du primaire. */
     private const PHOTO_MAT_MM = 22;
 
-    /**
-     * Palette du bulletin du primaire, reprise de la maquette de l'école :
-     * bleu marine pour les cadres et la langue du document, vert d'eau pour
-     * la seconde langue, et le nom de l'élève en rouge brique. La deuxième
-     * séquence se distingue par un fond pêche plutôt que par un filet — c'est
-     * ainsi que la maquette sépare les deux blocs de colonnes.
-     */
-    private const PRIM_CADRE = '#1b3b6b';
-
-    private const PRIM_SECOND = '#157a6e';
-
-    private const PRIM_NOM = '#c8402a';
-
-    private const PRIM_SEQ_PAIRE = '#fdeedd';
-
     /** Cadre bleu d'un bloc du pied du primaire, en style en ligne (cf. CADRE_MAT). */
-    private const CADRE_PRIM = 'border:0.35mm solid #1b3b6b;padding:1mm 1.5mm;vertical-align:top;';
+    private const CADRE_PRIM = MaquetteBulletin::CADRE_BLOC;
 
     /** Cadre turquoise d'un bloc du pied, et cellule de mise en page sans bordure. */
     private const CADRE_MAT = 'border:0.35mm solid #1b9aaa;padding:1mm 1.5mm;vertical-align:top;';
@@ -257,7 +242,11 @@ class BulletinPrimaireGenerator
             .'.zone{background:#fff;height:6mm;vertical-align:top;}'
             .'.total-row td{background:'.self::ARDOISE.';color:#fff;font-weight:bold;}'
             .'.bandeau{background:'.self::ARDOISE.';color:#fff;padding:1mm;}'
-            .'.photo-frame{border:0.35mm dashed '.self::VIOLET.';text-align:center;vertical-align:middle;font-weight:bold;color:'.self::VIOLET.';}'
+            .'.photo-frame{border:0.35mm solid '.self::VIOLET.';text-align:center;vertical-align:middle;font-weight:bold;color:'.self::VIOLET.';}'
+            // Chaque emplacement de photo suit la couleur de son cartouche :
+            // turquoise en maternelle, bleu marine au primaire. Le cadre
+            // etait invisible jusqu'ici, faute de se rendre en pointille.
+            .'.photo-frame-mat{border-color:'.self::MAT_CADRE.';color:'.self::MAT_CADRE.';}'
             .'.photo-ronde{text-align:center;vertical-align:middle;}'
             .'table.pied-bloc{width:100%;border-collapse:collapse;margin:0 0 1mm 0;}'
             .'table.pied-bloc td,table.pied-bloc th{border:0.4px solid #999;padding:0.6mm;font-size:2.1mm;line-height:1.1;}'
@@ -285,22 +274,9 @@ class BulletinPrimaireGenerator
             .'.ligne-signature{border:none;border-bottom:0.3mm solid #8d9a9c;height:6mm;}'
             .'.sign-tel{font-size:2.1mm;color:'.self::MAT_CADRE.';}'
 
-            // Bulletin du primaire : même parti que le livret de maternelle —
-            // la maquette encadre au lieu de remplir, et les en-têtes portent
-            // leur couleur plutôt qu'un aplat.
-            .'.titre-prim{text-align:center;font-weight:bold;font-size:4.2mm;margin:0 0 1mm 0;}'
-            .'.cartouche-prim{border:0.4mm solid '.self::PRIM_CADRE.';border-radius:3mm;padding:1.5mm 2mm;margin-bottom:1.5mm;}'
-            .'.nom-prim{color:'.self::PRIM_NOM.';font-size:4.2mm;font-weight:bold;line-height:1.2;}'
-            .'table.grille-prim th{background:#fff;color:'.self::PRIM_CADRE.';border-color:'.self::PRIM_CADRE.';}'
-            .'table.grille-prim td{border-color:#9fb4ce;}'
-            .'table.grille-prim td,table.grille-prim th{font-size:2.4mm;line-height:1;padding:0.2px 1px;}'
-            // Une note sous la moitié de son barème se lit en rouge : sur
-            // quarante lignes de chiffres, c'est ce qui saute aux yeux de la
-            // famille avant tout commentaire.
-            .'table.grille-prim td.note-basse{color:#c0392b;}'
-            .'.seq-paire{background:'.self::PRIM_SEQ_PAIRE.';}'
-            .'.prim-lbl{color:'.self::PRIM_CADRE.';font-weight:bold;}'
-            .'table.grille-prim .total-row td{background:#e8eff8;color:'.self::PRIM_CADRE.';}'
+            // Bulletin du primaire : l'habillage de la maquette, partagé
+            // depuis l'alignement du bulletin du secondaire.
+            .MaquetteBulletin::css()
             .'</style>';
     }
 
@@ -436,11 +412,15 @@ class BulletinPrimaireGenerator
         $photo = $this->photoCirculaire($this->cheminImage($eleve->photo_path));
         $cellulePhoto = $photo !== null
             ? '<img style="width:'.self::PHOTO_MAT_MM.'mm;height:'.self::PHOTO_MAT_MM.'mm;" src="'.$this->e($photo).'">'
-            : '<table class="no-border" style="width:'.self::PHOTO_MAT_MM.'mm;"><tr>'
-                .'<td class="photo-frame" style="width:'.self::PHOTO_MAT_MM.'mm;height:'.self::PHOTO_MAT_MM.'mm;">PHOTO</td>'
-                .'</tr></table>';
+            : '<table style="width:'.self::PHOTO_MAT_MM.'mm;"><tr>'
+                .'<td class="photo-frame photo-frame-mat" style="width:'.self::PHOTO_MAT_MM.'mm;height:'
+                .self::PHOTO_MAT_MM.'mm;">PHOTO</td></tr></table>';
 
-        return '<div class="cartouche"><table class="no-border" style="font-size:2.5mm;"><tr>'
+        // Pas de `no-border` sur ce tableau : la règle annule par
+        // `!important` toute bordure de cellule descendante, et
+        // l'emplacement de la photo ne pouvait plus porter la sienne.
+        // Les deux cellules la posent elles-mêmes en ligne.
+        return '<div class="cartouche"><table style="font-size:2.5mm;"><tr>'
             .'<td style="border:none;width:'.(self::PHOTO_MAT_MM + 4).'mm;vertical-align:top;">'.$cellulePhoto.'</td>'
             .'<td class="left" style="border:none;">'
             .'<div style="font-size:2.6mm;">'.$this->bi("Nom de l'enfant", "Child's name", self::MAT_CADRE).' :</div>'
@@ -491,9 +471,9 @@ class BulletinPrimaireGenerator
             $ordinal['en'].' TERM REPORT CARD',
         );
 
-        return '<div class="titre-prim">'
-            .'<span style="color:'.self::PRIM_CADRE.';">'.$this->e($premier).' '.$this->e($annee).'</span>'
-            .' <span style="color:'.self::PRIM_SECOND.';">'.$this->e($second).'</span></div>';
+        return '<div class="titre-maq">'
+            .'<span style="color:'.MaquetteBulletin::CADRE.';">'.$this->e($premier).' '.$this->e($annee).'</span>'
+            .' <span style="color:'.MaquetteBulletin::SECOND.';">'.$this->e($second).'</span></div>';
     }
 
     /**
@@ -517,9 +497,9 @@ class BulletinPrimaireGenerator
         $photo = $this->photoCirculaire($this->cheminImage($eleve->photo_path));
         $cellulePhoto = $photo !== null
             ? '<img style="width:'.self::PHOTO_MAT_MM.'mm;height:'.self::PHOTO_MAT_MM.'mm;" src="'.$this->e($photo).'">'
-            : '<table class="no-border" style="width:'.self::PHOTO_MAT_MM.'mm;"><tr>'
-                .'<td class="photo-frame" style="width:'.self::PHOTO_MAT_MM.'mm;height:'.self::PHOTO_MAT_MM.'mm;">PHOTO</td>'
-                .'</tr></table>';
+            : '<table style="width:'.self::PHOTO_MAT_MM.'mm;"><tr>'
+                .'<td class="photo-maq" style="width:'.self::PHOTO_MAT_MM.'mm;height:'
+                .self::PHOTO_MAT_MM.'mm;">PHOTO</td></tr></table>';
 
         $effectifTexte = $this->valeur('Garçons', 'Boys').' : '.$effectif['garcons']
             .'   '.$this->valeur('Filles', 'Girls').' : '.$effectif['filles']
@@ -539,20 +519,24 @@ class BulletinPrimaireGenerator
                 : '<td style="'.self::SANS_BORDURE.'"></td>')
             .'</tr><tr>'
             .'<td class="left" colspan="2" style="'.self::SANS_BORDURE.'padding:0.3mm 1mm;">'
-            .$this->bi('Effectif', 'Enrolment', self::PRIM_SECOND).' : <b>'.$this->e($effectifTexte).'</b></td>'
+            .$this->bi('Effectif', 'Enrolment', MaquetteBulletin::SECOND).' : <b>'.$this->e($effectifTexte).'</b></td>'
             .($classe->niveauScolaire
                 ? $this->champPrimaire('Niveau', 'Level', $classe->niveauScolaire->libelle)
                 : '<td style="'.self::SANS_BORDURE.'"></td>')
             .'</tr><tr>'
             .'<td class="left" colspan="3" style="'.self::SANS_BORDURE.'padding:0.3mm 1mm;">'
-            .$this->bi('Enseignant(e)', 'Teacher', self::PRIM_SECOND).' : '
+            .$this->bi('Enseignant(e)', 'Teacher', MaquetteBulletin::SECOND).' : '
             .'<b>'.$this->e($classe->titulaire?->nom_complet ?: '—').'</b></td></tr>';
 
-        return '<div class="cartouche-prim"><table class="no-border" style="font-size:2.5mm;"><tr>'
+        // Pas de `no-border` sur ce tableau : la règle annule par
+        // `!important` toute bordure de cellule descendante, et
+        // l'emplacement de la photo ne pouvait plus porter la sienne.
+        // Les deux cellules la posent elles-mêmes en ligne.
+        return '<div class="cartouche-maq"><table style="font-size:2.5mm;"><tr>'
             .'<td style="border:none;width:'.(self::PHOTO_MAT_MM + 4).'mm;vertical-align:top;">'.$cellulePhoto.'</td>'
             .'<td class="left" style="border:none;">'
-            .'<div style="font-size:2.6mm;">'.$this->bi("Nom de l'élève", "Pupil's name", self::PRIM_SECOND).' :</div>'
-            .'<div class="nom-prim">'.$this->e(mb_strtoupper($eleve->nom_complet)).'</div>'
+            .'<div style="font-size:2.6mm;">'.$this->bi("Nom de l'élève", "Pupil's name", MaquetteBulletin::SECOND).' :</div>'
+            .'<div class="nom-maq">'.$this->e(mb_strtoupper($eleve->nom_complet)).'</div>'
             .'<table class="no-border" style="font-size:2.5mm;margin-top:0.5mm;">'.$lignes.'</table>'
             .'</td></tr></table></div>';
     }
@@ -560,8 +544,8 @@ class BulletinPrimaireGenerator
     /** Champ du cartouche du primaire : libellé bilingue, valeur en gras. */
     private function champPrimaire(string $fr, string $en, ?string $valeur): string
     {
-        return '<td class="left" style="'.self::SANS_BORDURE.'padding:0.3mm 1mm;width:33%;">'
-            .$this->bi($fr, $en, self::PRIM_SECOND).' : <b>'.$this->e($valeur ?: '—').'</b></td>';
+        return '<td class="left champ-maq" style="'.self::SANS_BORDURE.'width:33%;">'
+            .$this->bi($fr, $en, MaquetteBulletin::SECOND).' : <b>'.$this->e($valeur ?: '—').'</b></td>';
     }
 
     private function champ(string $fr, string $en, ?string $valeur): string
@@ -902,19 +886,19 @@ class BulletinPrimaireGenerator
         $wComp = max(100 - $wEval - ($wSeqNote + $wSeqTotal) * $nb - $wTrim - $wAppr - $wObs, 18);
 
         $entete = '<tr>'
-            .'<th class="left" rowspan="2" style="width:'.$wComp.'%;">'.$this->biEmpile('Matières', 'Subjects', self::PRIM_SECOND).'</th>'
-            .'<th rowspan="2" style="width:'.$wEval.'%;">'.$this->biEmpile('Évaluation', 'Assessment', self::PRIM_SECOND).'</th>';
+            .'<th class="left" rowspan="2" style="width:'.$wComp.'%;">'.$this->biEmpile('Matières', 'Subjects', MaquetteBulletin::SECOND).'</th>'
+            .'<th rowspan="2" style="width:'.$wEval.'%;">'.$this->biEmpile('Évaluation', 'Assessment', MaquetteBulletin::SECOND).'</th>';
         foreach ($sequences as $rang => $sequence) {
             $entete .= '<th colspan="2" class="'.$this->tinteSequence($rang).'">'
                 .$this->e($this->abregerSequence($sequence->libelle)).'</th>';
         }
-        $entete .= '<th rowspan="2" style="width:'.$wTrim.'%;">'.$this->biEmpile('Trim.', 'Term', self::PRIM_SECOND).'</th>'
-            .'<th rowspan="2" style="width:'.$wAppr.'%;">'.$this->biEmpile('Appr.', 'Rem.', self::PRIM_SECOND).'</th>'
-            .'<th rowspan="2" style="width:'.$wObs.'%;">'.$this->biEmpile('Observations', 'Remarks', self::PRIM_SECOND).'</th>'
+        $entete .= '<th rowspan="2" style="width:'.$wTrim.'%;">'.$this->biEmpile('Trim.', 'Term', MaquetteBulletin::SECOND).'</th>'
+            .'<th rowspan="2" style="width:'.$wAppr.'%;">'.$this->biEmpile('Appr.', 'Rem.', MaquetteBulletin::SECOND).'</th>'
+            .'<th rowspan="2" style="width:'.$wObs.'%;">'.$this->biEmpile('Observations', 'Remarks', MaquetteBulletin::SECOND).'</th>'
             .'</tr><tr>';
         foreach ($sequences as $rang => $sequence) {
             $tinte = $this->tinteSequence($rang);
-            $entete .= '<th style="width:'.$wSeqNote.'%;" class="'.$tinte.'">'.$this->biEmpile('Note', 'Mark', self::PRIM_SECOND).'</th>'
+            $entete .= '<th style="width:'.$wSeqNote.'%;" class="'.$tinte.'">'.$this->biEmpile('Note', 'Mark', MaquetteBulletin::SECOND).'</th>'
                 .'<th style="width:'.$wSeqTotal.'%;" class="'.$tinte.'">Total</th>';
         }
         $entete .= '</tr>';
@@ -977,7 +961,7 @@ class BulletinPrimaireGenerator
         $pied .= '<td colspan="3">Total : '.$this->nombre($bulletin['total_obtenu'])
             .' / '.$bulletin['total_bareme'].'</td></tr>';
 
-        return '<table class="grille grille-prim"><thead>'.$entete.'</thead><tbody>'.$corps.$pied.'</tbody></table>';
+        return '<table class="grille grille-maq"><thead>'.$entete.'</thead><tbody>'.$corps.$pied.'</tbody></table>';
     }
 
     /**
@@ -1029,19 +1013,7 @@ class BulletinPrimaireGenerator
      */
     private function ordinalRang(int $rang): array
     {
-        $deuxDerniers = $rang % 100;
-
-        return [
-            'fr' => $rang.($rang === 1 ? 'er' : 'e'),
-            'en' => $rang.(in_array($deuxDerniers, [11, 12, 13], true)
-                ? 'th'
-                : match ($rang % 10) {
-                    1 => 'st',
-                    2 => 'nd',
-                    3 => 'rd',
-                    default => 'th',
-                }),
-        ];
+        return MaquetteBulletin::ordinalRang($rang);
     }
 
     /** Barème d'un volet, sans décimales inutiles (10 plutôt que 10,00 ; 7,5 pour un demi-point). */
@@ -1077,8 +1049,8 @@ class BulletinPrimaireGenerator
     /** Légende des codes d'appréciation (mêmes seuils que MoyennePrimaireService::appreciationCompetence). */
     private function blocCodes(): string
     {
-        return '<div class="bloc-titre" style="color:'.self::PRIM_CADRE.';">'
-            .$this->bi("Codes d'appréciation", 'Assessment codes', self::PRIM_SECOND).'</div>'
+        return '<div class="bloc-titre" style="color:'.MaquetteBulletin::CADRE.';">'
+            .$this->bi("Codes d'appréciation", 'Assessment codes', MaquetteBulletin::SECOND).'</div>'
             .$this->codeLegende('EXPERT', 'Expert (≥ 80 % du barème)', 'Expert (≥ 80% of the scale)')
             .$this->codeLegende('CA', 'Compétence Acquise (≥ 60 %)', 'Competency Acquired (≥ 60%)')
             .$this->codeLegende('CBA', "En Cours d'Acquisition (≥ 50 %)", 'Competency Being Acquired (≥ 50%)')
@@ -1107,10 +1079,10 @@ class BulletinPrimaireGenerator
 
         $entete = '<tr><td style="'.self::SANS_BORDURE.'">&nbsp;</td>';
         foreach ($sequences as $sequence) {
-            $entete .= '<td class="prim-lbl" style="'.self::SANS_BORDURE.'">'
+            $entete .= '<td class="maq-lbl" style="'.self::SANS_BORDURE.'">'
                 .$this->e($this->abregerSequence($sequence->libelle)).'</td>';
         }
-        $entete .= '<td class="prim-lbl" style="'.self::SANS_BORDURE.'">'.$this->bi('Trim.', 'Term', self::PRIM_SECOND).'</td></tr>';
+        $entete .= '<td class="maq-lbl" style="'.self::SANS_BORDURE.'">'.$this->bi('Trim.', 'Term', MaquetteBulletin::SECOND).'</td></tr>';
 
         $totalParSequence = array_fill(0, max($sequences->count(), 1), 0.0);
         foreach ($bulletin['lignes'] as $ligne) {
@@ -1119,21 +1091,21 @@ class BulletinPrimaireGenerator
             }
         }
 
-        $ligneTotal = '<tr><td class="left" style="'.self::SANS_BORDURE.'color:'.self::PRIM_SECOND.';">Total</td>';
+        $ligneTotal = '<tr><td class="left" style="'.self::SANS_BORDURE.'color:'.MaquetteBulletin::SECOND.';">Total</td>';
         foreach ($totalParSequence as $total) {
             $ligneTotal .= '<td style="'.self::SANS_BORDURE.'"><b>'.$this->nombre($total).'</b></td>';
         }
         $ligneTotal .= '<td style="'.self::SANS_BORDURE.'"><b>'.$this->nombre($bulletin['total_obtenu']).'</b></td></tr>';
 
-        $ligneMoy = '<tr><td class="left" style="'.self::SANS_BORDURE.'color:'.self::PRIM_SECOND.';">'
-            .$this->bi('Moy.', 'Avg', self::PRIM_SECOND).'</td>';
+        $ligneMoy = '<tr><td class="left" style="'.self::SANS_BORDURE.'color:'.MaquetteBulletin::SECOND.';">'
+            .$this->bi('Moy.', 'Avg', MaquetteBulletin::SECOND).'</td>';
         foreach ($bulletin['moyennes_sequences'] as $moyenne) {
             $ligneMoy .= '<td style="'.self::SANS_BORDURE.'"><b>'.$this->nombre($moyenne).'</b></td>';
         }
         $ligneMoy .= '<td style="'.self::SANS_BORDURE.'"><b>'.$this->nombre($bulletin['moyenne_generale'] ?? null).'</b></td></tr>';
 
-        $ligneRang = '<tr><td class="left" style="'.self::SANS_BORDURE.'color:'.self::PRIM_SECOND.';">'
-            .$this->bi('Rang', 'Rank', self::PRIM_SECOND).'</td>';
+        $ligneRang = '<tr><td class="left" style="'.self::SANS_BORDURE.'color:'.MaquetteBulletin::SECOND.';">'
+            .$this->bi('Rang', 'Rank', MaquetteBulletin::SECOND).'</td>';
         foreach ($sequences as $index => $sequence) {
             $ligneRang .= '<td style="'.self::SANS_BORDURE.'">'.$this->rangOrdinal($bulletin['rangs_sequences'][$index] ?? null).'</td>';
         }
@@ -1146,7 +1118,7 @@ class BulletinPrimaireGenerator
 
         return '<table style="font-size:2.3mm;margin:0;">'.$entete.$ligneTotal.$ligneMoy.$ligneRang.'</table>'
             .$effectif
-            .'<div style="text-align:center;font-weight:bold;font-size:3mm;color:'.self::PRIM_SECOND.';">'
+            .'<div style="text-align:center;font-weight:bold;font-size:3mm;color:'.MaquetteBulletin::SECOND.';">'
             .$this->e($this->valeur(
                 $bulletin['appreciation_generale'],
                 $bulletin['appreciation_generale_en'] ?? $bulletin['appreciation_generale'],
@@ -1172,11 +1144,11 @@ class BulletinPrimaireGenerator
         $pctReussite = $stats['evalues'] > 0 ? $this->nombre($stats['admis'] / $stats['evalues'] * 100, 1).' %' : '—';
 
         $ligne = fn (string $fr, string $en, string $valeur) => '<tr>'
-            .'<td class="left" style="'.self::SANS_BORDURE.'">'.$this->bi($fr, $en, self::PRIM_SECOND).'</td>'
+            .'<td class="left" style="'.self::SANS_BORDURE.'">'.$this->bi($fr, $en, MaquetteBulletin::SECOND).'</td>'
             .'<td style="'.self::SANS_BORDURE.'text-align:right;"><b>'.$valeur.'</b></td></tr>';
 
-        return '<div class="bloc-titre" style="color:'.self::PRIM_CADRE.';">'
-            .$this->bi('Statistiques de la classe', 'Class statistics', self::PRIM_SECOND).'</div>'
+        return '<div class="bloc-titre" style="color:'.MaquetteBulletin::CADRE.';">'
+            .$this->bi('Statistiques de la classe', 'Class statistics', MaquetteBulletin::SECOND).'</div>'
             .'<table style="font-size:2.3mm;margin:0;">'
             .$ligne('Moy. classe', 'Class av.', $this->nombre($stats['moyenne_classe']))
             .$ligne('Moy. max.', 'Highest av.', $this->nombre($stats['premier']))
@@ -1194,13 +1166,13 @@ class BulletinPrimaireGenerator
     private function blocAssiduite(array $bulletin): string
     {
         $valeur = fn (string $fr, string $en, ?int $jours) => '<td class="left" style="'.self::SANS_BORDURE.'padding:0.4mm 1mm;width:50%;">'
-            .'<span class="prim-lbl">'.$this->bi($fr, $en, self::PRIM_SECOND).'</span> : '
+            .'<span class="maq-lbl">'.$this->bi($fr, $en, MaquetteBulletin::SECOND).'</span> : '
             .($jours !== null
                 ? '<b>'.$jours.'</b>'
                 : '<span style="color:#9aa5a7;">....................</span>')
             .'</td>';
 
-        return '<div class="bloc-rond" style="border-color:'.self::PRIM_CADRE.';margin-top:1.5mm;">'
+        return '<div class="bloc-rond" style="border-color:'.MaquetteBulletin::CADRE.';margin-top:1.5mm;">'
             .'<table style="font-size:2.4mm;margin:0;">'
             .'<tr>'.$valeur('Jours de présence', 'Days present', null)
             .$valeur('Absences justifiées', 'Justified absences', (int) ($bulletin['jours_justifies'] ?? 0)).'</tr>'
@@ -1212,9 +1184,9 @@ class BulletinPrimaireGenerator
     /** Zone de commentaires, à écrire à la main après impression. */
     private function blocCommentaires(): string
     {
-        return '<div class="bloc-rond" style="border-color:'.self::PRIM_CADRE.';margin-top:1.5mm;">'
-            .'<div class="bloc-titre" style="color:'.self::PRIM_CADRE.';">'
-            .$this->bi('Commentaires', 'General comments', self::PRIM_SECOND).'</div>'
+        return '<div class="bloc-rond" style="border-color:'.MaquetteBulletin::CADRE.';margin-top:1.5mm;">'
+            .'<div class="bloc-titre" style="color:'.MaquetteBulletin::CADRE.';">'
+            .$this->bi('Commentaires', 'General comments', MaquetteBulletin::SECOND).'</div>'
             .'<div class="ligne-remplir">&nbsp;</div><div class="ligne-remplir">&nbsp;</div></div>';
     }
 
@@ -1233,10 +1205,10 @@ class BulletinPrimaireGenerator
         $visa = (new VisaComposeService)->chemin($donnees['school']);
 
         $colonnes = [
-            [$this->biEmpile("L'Enseignant(e)", 'Class teacher', self::PRIM_SECOND), $donnees['classe']->titulaire?->telephone, null],
+            [$this->biEmpile("L'Enseignant(e)", 'Class teacher', MaquetteBulletin::SECOND), $donnees['classe']->titulaire?->telephone, null],
             [
-                '<span style="color:'.self::PRIM_CADRE.';">'.$this->e($directeur[0]).'</span>'
-                    .'<br><span style="color:'.self::PRIM_SECOND.';">'.$this->e($directeur[1]).'</span>',
+                '<span style="color:'.MaquetteBulletin::CADRE.';">'.$this->e($directeur[0]).'</span>'
+                    .'<br><span style="color:'.MaquetteBulletin::SECOND.';">'.$this->e($directeur[1]).'</span>',
                 $donnees['school']->phone,
                 $visa,
             ],
@@ -1254,8 +1226,8 @@ class BulletinPrimaireGenerator
 
             $titres .= '<td style="'.self::SANS_BORDURE.'width:30%;font-weight:bold;">'.$titre
                 .($telephone
-                    ? '<br><span class="sign-tel" style="color:'.self::PRIM_SECOND.';">'
-                        .$this->bi('Tél', 'Tel', self::PRIM_SECOND).' : '.$this->e($telephone).'</span>'
+                    ? '<br><span class="sign-tel" style="color:'.MaquetteBulletin::SECOND.';">'
+                        .$this->bi('Tél', 'Tel', MaquetteBulletin::SECOND).' : '.$this->e($telephone).'</span>'
                     : '')
                 .'</td>';
 

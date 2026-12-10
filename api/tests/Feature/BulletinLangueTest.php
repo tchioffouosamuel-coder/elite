@@ -18,6 +18,7 @@ use App\Models\Trimestre;
 use App\Services\BulletinService;
 use App\Support\LangueDocument;
 use App\Support\Pdf\BulletinGenerator;
+use App\Support\Pdf\MaquetteBulletin;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use ReflectionMethod;
 use Tests\TestCase;
@@ -45,7 +46,7 @@ class BulletinLangueTest extends TestCase
         return (new ReflectionMethod($generateur, 'html'))->invoke($generateur, $donnees);
     }
 
-    private function contexte(): array
+    private function contexte(float $note = 7): array
     {
         $school = School::create(['name' => 'Les Élites', 'code' => uniqid(), 'type' => 'secondaire', 'is_active' => true]);
         $annee = AnneeScolaire::create(['school_id' => $school->id, 'libelle' => '2026-2027',
@@ -69,7 +70,7 @@ class BulletinLangueTest extends TestCase
             'matricule' => '0001', 'sexe' => 'F', 'statut' => 'actif', 'redoublant' => true]);
         $this->inscrireAnneeActive($eleve);
         Note::create(['eleve_id' => $eleve->id, 'classe_matiere_id' => $cm->id, 'sequence_id' => $sequence->id,
-            'composante' => 'unique', 'valeur' => 7]);
+            'composante' => 'unique', 'valeur' => $note]);
 
         return compact('school', 'trimestre', 'classe', 'eleve');
     }
@@ -128,5 +129,46 @@ class BulletinLangueTest extends TestCase
         $c['classe']->update(['sous_systeme_id' => $bilingue->id]);
 
         $this->assertFalse(LangueDocument::anglaisDAbord($c['classe']->fresh(['sousSysteme'])));
+    }
+
+    /**
+     * Le bulletin du secondaire porte l'habillage de la maquette de l'école,
+     * le même qu'au primaire et à la maternelle : cartouche encadré, en-têtes
+     * de colonnes sur fond blanc, nom de l'élève en rouge brique.
+     *
+     * Demande de l'école après qu'elle eut validé le bulletin du primaire :
+     * les deux documents se ressemblaient si peu qu'ils ne paraissaient pas
+     * venir du même établissement.
+     */
+    public function test_le_secondaire_porte_l_habillage_de_la_maquette(): void
+    {
+        $c = $this->contexte();
+        $html = $this->bulletinHtml($c['classe']->fresh(['school']), $c['trimestre'], $c['eleve']->id);
+
+        // Le cartouche encadré, en lieu et place du bandeau plein.
+        $this->assertStringContainsString('class="cartouche-maq"', $html);
+        $this->assertStringContainsString('class="nom-maq"', $html);
+
+        // Les trois grilles portent l'habillage partagé.
+        $this->assertSame(3, substr_count($html, 'class="grille-maq"'));
+
+        // Le titre reprend la composition à deux couleurs du primaire.
+        $this->assertStringContainsString('class="titre-maq"', $html);
+        $this->assertStringContainsString(MaquetteBulletin::CADRE, $html);
+        $this->assertStringContainsString(MaquetteBulletin::SECOND, $html);
+    }
+
+    /** Une note sous la moyenne se signale en rouge, comme au primaire. */
+    public function test_une_note_sous_la_moyenne_se_signale(): void
+    {
+        $c = $this->contexte(note: 6);
+        $html = $this->bulletinHtml($c['classe']->fresh(['school']), $c['trimestre'], $c['eleve']->id);
+
+        $this->assertStringContainsString('class="note-basse"', $html);
+
+        $c = $this->contexte(note: 15);
+        $html = $this->bulletinHtml($c['classe']->fresh(['school']), $c['trimestre'], $c['eleve']->id);
+
+        $this->assertStringNotContainsString('class="note-basse"', $html);
     }
 }
