@@ -34,6 +34,11 @@ class BulletinService extends BaseService
         $affectations = $classe->classeMatieres()->where('statut', 'actif')
             ->with(['matiere', 'enseignant'])->orderBy('groupe')->orderBy('id')->get();
 
+        // Une liasse redemande sans cesse les mêmes moyennes : on les garde le
+        // temps du document, et on repart d'une mémoire vide à chaque appel
+        // pour qu'un processus persistant ne serve pas celles de la veille.
+        $this->moyennes->oublierCalculs();
+
         $sequences = $trimestre->sequencesRetenues();
         $tousEleves = $classe->eleves()->where('statut', 'actif')->inscritAnneeActive()->orderBy('nom_complet')->get();
 

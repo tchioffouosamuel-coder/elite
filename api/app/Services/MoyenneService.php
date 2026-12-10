@@ -18,13 +18,61 @@ use Illuminate\Support\Collection;
  * moyenne matière = moyenne simple des notes de séquence saisies ; moyenne
  * générale = Σ(moyenne matière × coefficient) / Σ(coefficient) ; rangs en
  * classement sportif (ex-aequo => même rang, rang suivant décalé du nombre
- * d'ex-aequo). Rien n'est mis en cache : tout est recalculé à la demande,
- * pour éviter la double source de vérité observée dans _smapp (job batch +
- * requête RANK() en direct, parfois incohérents).
+ * d'ex-aequo). Rien n'est mis en cache d'une requête à l'autre : tout est
+ * recalculé à la demande, pour éviter la double source de vérité observée
+ * dans _smapp (job batch + requête RANK() en direct, parfois incohérents).
+ *
+ * Ce que le service garde, en revanche, c'est ce qu'il vient de calculer
+ * pendant la requête en cours ({@see oublierCalculs()}). Une liasse de
+ * bulletins demande la moyenne d'une même matière quatre ou cinq fois — pour
+ * le classement général, pour le classement de la matière, pour la ligne du
+ * bulletin — et la relisait en base à chaque fois. Ce n'est pas une seconde
+ * source de vérité : c'est la même, à qui l'on évite de répondre deux fois à
+ * la même question dans le même souffle.
  */
 class MoyenneService extends BaseService
 {
+    /** @var array<string, ?float> */
+    private array $memoMoyennes = [];
+
+    /** @var array<string, int> */
+    private array $memoSequencesEvaluees = [];
+
+    /** @var array<int, Collection<int, ClasseMatiere>> */
+    private array $memoAffectations = [];
+
+    /**
+     * Oublie ce qui a été calculé.
+     *
+     * À appeler à l'entrée d'un document : la mémoire ne vaut que pour la
+     * durée d'un rendu, et un processus qui vit longtemps — file d'attente,
+     * serveur applicatif persistant — ne doit pas servir les notes de la
+     * veille.
+     */
+    public function oublierCalculs(): void
+    {
+        $this->memoMoyennes = [];
+        $this->memoSequencesEvaluees = [];
+        $this->memoAffectations = [];
+    }
+
     public function moyenneMatiereEleve(Eleve $eleve, ClasseMatiere $classeMatiere, Trimestre $trimestre): ?float
+    {
+        // Le mode de séquence vide entre dans la clé : il change le diviseur,
+        // donc le résultat. Sans lui, une école qui bascule le réglage et
+        // recalcule dans la même requête se verrait resservir l'ancien calcul.
+        $mode = self::ignoreSequencesVides($eleve->school_id) ? 'ignore' : 'zero';
+        $cle = $eleve->id.':'.$classeMatiere->id.':'.$trimestre->id.':'.$mode;
+
+        if (array_key_exists($cle, $this->memoMoyennes)) {
+            return $this->memoMoyennes[$cle];
+        }
+
+        return $this->memoMoyennes[$cle] = $this->calculerMoyenneMatiere($eleve, $classeMatiere, $trimestre);
+    }
+
+    /** Le calcul lui-même, sans la mémoire — {@see moyenneMatiereEleve()}. */
+    private function calculerMoyenneMatiere(Eleve $eleve, ClasseMatiere $classeMatiere, Trimestre $trimestre): ?float
     {
         $sequenceIds = $trimestre->sequencesRetenues()->pluck('id');
 
@@ -42,13 +90,28 @@ class MoyenneService extends BaseService
             return round((float) $notes->avg(), 2);
         }
 
-        $sequencesEvaluees = Note::where('eleve_id', $eleve->id)
+        return self::moyenneSurSequencesEvaluees(
+            $notes->map(fn ($v) => (float) $v)->all(),
+            $this->sequencesEvaluees($eleve, $sequenceIds),
+        );
+    }
+
+    /**
+     * Nombre de séquences où l'élève a été évalué, toutes matières
+     * confondues. Ne dépend que de lui et du trimestre : une matière de plus
+     * ne change pas la réponse, inutile de la redemander à chacune.
+     *
+     * @param  Collection<int, int>  $sequenceIds
+     */
+    private function sequencesEvaluees(Eleve $eleve, $sequenceIds): int
+    {
+        $cle = $eleve->id.':'.$sequenceIds->sort()->implode(',');
+
+        return $this->memoSequencesEvaluees[$cle] ??= Note::where('eleve_id', $eleve->id)
             ->whereIn('sequence_id', $sequenceIds)
             ->whereNotNull('valeur')
             ->distinct('sequence_id')
             ->count('sequence_id');
-
-        return self::moyenneSurSequencesEvaluees($notes->map(fn ($v) => (float) $v)->all(), $sequencesEvaluees);
     }
 
     /**
@@ -85,11 +148,32 @@ class MoyenneService extends BaseService
     }
 
     /**
+     * Matières de la classe de l'élève, lues une fois par classe.
+     *
+     * Chaque élève demandait les siennes, soit une requête de classe et une
+     * de matières par élève, pour une liste identique d'un bout à l'autre de
+     * la classe.
+     *
+     * @return Collection<int, ClasseMatiere>
+     */
+    private function affectationsDeLaClasse(Eleve $eleve): Collection
+    {
+        $classeId = $eleve->classe_id;
+
+        if ($classeId === null) {
+            return collect();
+        }
+
+        return $this->memoAffectations[$classeId] ??= ClasseMatiere::where('classe_id', $classeId)
+            ->where('statut', 'actif')->get();
+    }
+
+    /**
      * @return array{moyenne: ?float, total_points: float, total_coef: float}
      */
     public function moyenneGeneraleEleve(Eleve $eleve, Trimestre $trimestre): array
     {
-        $affectations = $eleve->classe?->classeMatieres()->where('statut', 'actif')->get() ?? collect();
+        $affectations = $this->affectationsDeLaClasse($eleve);
 
         $totalPoints = 0.0;
         $totalCoef = 0.0;
@@ -122,7 +206,7 @@ class MoyenneService extends BaseService
      */
     public function moyenneSequenceEleve(Eleve $eleve, Sequence $sequence): ?float
     {
-        $affectations = $eleve->classe?->classeMatieres()->where('statut', 'actif')->get() ?? collect();
+        $affectations = $this->affectationsDeLaClasse($eleve);
 
         $totalPoints = 0.0;
         $totalCoef = 0.0;
