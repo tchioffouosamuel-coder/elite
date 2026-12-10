@@ -45,6 +45,9 @@ class BulletinPrimaireService extends BaseService
         // pour qu'un processus persistant ne serve pas celles de la veille.
         $this->moyennes->oublierCalculs();
 
+        // Toutes les notes de la classe en une requête, comme au secondaire.
+        $this->moyennes->precharger($classe, $trimestre);
+
         // `statut` qualifié : la jointure sur `competences` en apporte un second.
         $affectations = $classe->classeCompetences()->where('classe_competences.statut', 'actif')
             ->with('competence')

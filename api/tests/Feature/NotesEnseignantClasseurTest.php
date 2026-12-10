@@ -83,7 +83,9 @@ class NotesEnseignantClasseurTest extends TestCase
 
     private function params(array $c): array
     {
-        return $c['school']->type === 'secondaire' ? ['sequence_id' => $c['s1']->id] : ['trimestre_id' => $c['trimestre']->id];
+        // Le classeur couvre tout le trimestre dans les deux sous-systèmes :
+        // au secondaire aussi, désormais, une colonne par séquence.
+        return ['trimestre_id' => $c['trimestre']->id];
     }
 
     private function classeur(array $c, string $action = 'modele'): Spreadsheet
@@ -132,6 +134,51 @@ class NotesEnseignantClasseurTest extends TestCase
         $this->assertDatabaseHas('notes', ['classe_matiere_id' => $m2->id, 'valeur' => 18.5]);
         $export = $this->classeur($c, 'export');
         $this->assertEquals(18.5, $export->getSheet(1)->getCell('C2')->getValue());
+    }
+
+    /**
+     * Demande d'Elites-tech : l'enseignant tenait deux fichiers de front, un
+     * par séquence, alors que les retouches de la première arrivent encore
+     * pendant la seconde. Son classeur porte désormais les deux colonnes.
+     */
+    public function test_secondaire_un_seul_classeur_porte_les_deux_sequences(): void
+    {
+        $c = $this->contexte('secondaire');
+        $matiere = $this->matiere($c, 'Mathématiques');
+
+        $book = $this->classeur($c);
+        $feuille = $book->getSheet(0);
+
+        $this->assertSame('Matricule', $feuille->getCell('A1')->getValue());
+        $this->assertSame('Nom complet', $feuille->getCell('B1')->getValue());
+        $this->assertSame('Note S1', $feuille->getCell('C1')->getValue());
+        $this->assertSame('Note S2', $feuille->getCell('D1')->getValue());
+
+        $feuille->setCellValue('C2', 12);
+        $feuille->setCellValue('D2', 16);
+
+        $this->importer($c, $book)->assertOk()->assertJsonPath('data.imported', 2);
+
+        $this->assertDatabaseHas('notes', ['classe_matiere_id' => $matiere->id,
+            'sequence_id' => $c['s1']->id, 'valeur' => 12]);
+        $this->assertDatabaseHas('notes', ['classe_matiere_id' => $matiere->id,
+            'sequence_id' => $c['s2']->id, 'valeur' => 16]);
+    }
+
+    /** Une colonne laissée vide ne vaut pas zéro : la séquence n'est pas touchée. */
+    public function test_secondaire_une_colonne_vide_ne_cree_pas_de_note(): void
+    {
+        $c = $this->contexte('secondaire');
+        $matiere = $this->matiere($c, 'Mathématiques');
+
+        $book = $this->classeur($c);
+        $book->getSheet(0)->setCellValue('D2', 16);
+
+        $this->importer($c, $book)->assertOk()->assertJsonPath('data.imported', 1);
+
+        $this->assertDatabaseMissing('notes', ['classe_matiere_id' => $matiere->id, 'sequence_id' => $c['s1']->id]);
+        $this->assertDatabaseHas('notes', ['classe_matiere_id' => $matiere->id,
+            'sequence_id' => $c['s2']->id, 'valeur' => 16]);
     }
 
     public function test_le_modele_secondaire_colorie_les_colonnes_et_alterne_les_lignes(): void
@@ -290,9 +337,9 @@ class NotesEnseignantClasseurTest extends TestCase
         $c = $this->contexte('secondaire');
         $this->matiere($c);
         $autre = $this->contexte('secondaire');
-        $this->actingAs($c['admin'], 'sanctum')->getJson("/api/v1/personnels/{$c['prof']->id}/notes/modele?sequence_id={$autre['s1']->id}")->assertNotFound();
+        $this->actingAs($c['admin'], 'sanctum')->getJson("/api/v1/personnels/{$c['prof']->id}/notes/modele?trimestre_id={$autre['trimestre']->id}")->assertNotFound();
         $this->actingAs($c['admin'], 'sanctum')->withHeader('X-School-Id', $c['school']->id)
-            ->getJson("/api/v1/personnels/{$autre['prof']->id}/notes/modele?sequence_id={$autre['s1']->id}")->assertNotFound();
+            ->getJson("/api/v1/personnels/{$autre['prof']->id}/notes/modele?trimestre_id={$autre['trimestre']->id}")->assertNotFound();
     }
 
     public function test_le_suivi_seul_nautorise_pas_limport_des_notes(): void

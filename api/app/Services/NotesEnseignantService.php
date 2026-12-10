@@ -7,7 +7,6 @@ use App\Exports\NotesEnseignantSheet;
 use App\Models\ClasseCompetence;
 use App\Models\ClasseMatiere;
 use App\Models\Personnel;
-use App\Models\Sequence;
 use App\Models\Trimestre;
 use App\Models\User;
 use App\Services\Concerns\EnregistreNotesEnLot;
@@ -46,16 +45,31 @@ class NotesEnseignantService extends BaseService
         return $affectations;
     }
 
-    public function exporter(Collection $affectations, Sequence|Trimestre $periode, bool $modele = false): NotesEnseignantExport
+    /**
+     * Le classeur d'un enseignant, une feuille par affectation.
+     *
+     * Au secondaire comme au primaire, il couvre désormais TOUT le trimestre :
+     * une colonne « Note S1 », une « Note S2 ». L'enseignant tenait jusqu'ici
+     * deux fichiers de front, un par séquence, alors que les retouches de la
+     * première arrivent encore pendant la seconde — demande d'Elites-tech.
+     */
+    public function exporter(Collection $affectations, Trimestre $periode, bool $modele = false): NotesEnseignantExport
     {
         $feuilles = [];
-        if ($periode instanceof Sequence) {
+        if ($affectations->first() instanceof ClasseMatiere) {
+            $entetes = $this->secondaire->entetesClasseur($periode);
+
             foreach ($affectations as $cm) {
-                $lignes = $this->secondaire->lignesExport($cm, $periode->id, $modele)
-                    ->map(fn ($l) => [$l['matricule'], $l['nom_complet'], $l['note']])->all();
+                $lignes = $this->secondaire->lignesExportTrimestre($cm, $periode, $modele)
+                    ->map(fn (array $l) => [
+                        $l['matricule'],
+                        $l['nom_complet'],
+                        ...array_map(fn (string $cle) => $l['cellules'][$cle] ?? null, $entetes),
+                    ])->all();
+
                 $feuilles[] = new NotesEnseignantSheet(
                     "{$cm->id} {$cm->classe->nom} - {$cm->matiere->nom}",
-                    [['Matricule', 'Nom complet', 'Note'], ...$lignes],
+                    [['Matricule', 'Nom complet', ...$entetes], ...$lignes],
                     colorerColonnes: $modele,
                 );
             }
@@ -109,7 +123,7 @@ class NotesEnseignantService extends BaseService
         throw ValidationException::withMessages(['file' => [$message]]);
     }
 
-    public function importer(Collection $affectations, Sequence|Trimestre $periode, User $user, UploadedFile $file, bool $confirmer): array
+    public function importer(Collection $affectations, Trimestre $periode, User $user, UploadedFile $file, bool $confirmer): array
     {
         try {
             $classeur = IOFactory::load($file->getRealPath());
@@ -132,16 +146,12 @@ class NotesEnseignantService extends BaseService
                 $vues[$id] = true;
                 // Valeurs brutes : une formule ne devient jamais une note à notre insu.
                 $rows = $feuille->toArray(null, false, false, false);
-                if ($periode instanceof Sequence) {
+                if ($affectations->first() instanceof ClasseMatiere) {
                     $cm = $affectations->firstWhere('id', $id);
                     if (! $cm) {
                         $this->erreurFichier("La feuille {$nom} ne correspond pas à cet enseignant.");
                     }
-                    [$lignes, $errors] = $this->lireSecondaire($cm, $rows, $nom);
-                    // La séquence est portée par chaque ligne : au secondaire le
-                    // classeur n'en couvre qu'une, mais l'écriture en lot est
-                    // partagée avec des classeurs multi-séquences.
-                    $lignes = array_map(fn (array $ligne) => $ligne + ['sequence_id' => $periode->id], $lignes);
+                    [$lignes, $errors] = $this->lireSecondaire($cm, $periode, $rows, $nom);
                     $lots[] = ['affectation' => $cm, 'lignes' => $lignes];
                     array_push($erreurs, ...$errors);
                 } else {
@@ -156,43 +166,88 @@ class NotesEnseignantService extends BaseService
             $classeur->disconnectWorksheets();
         }
 
-        $sequences = $periode instanceof Sequence ? collect([$periode]) : $periode->sequencesRetenues();
+        $sequences = $periode->sequencesRetenues();
 
         return $this->enregistrerLots($lots, $sequences, $user, $confirmer, $erreurs);
     }
 
-    private function lireSecondaire(ClasseMatiere $cm, array $rows, string $nom): array
+    /**
+     * Une feuille du secondaire : matricule, nom, puis une colonne par
+     * séquence retenue du trimestre.
+     *
+     * Une colonne laissée vide n'est pas un zéro — la séquence n'est
+     * simplement pas touchée. C'est ce qui permet à l'enseignant de renvoyer
+     * la même feuille après n'avoir rempli que la seconde séquence.
+     *
+     * @return array{0: list<array{eleve_id:int, sequence_id:int, valeur:float}>, 1: list<string>}
+     */
+    private function lireSecondaire(ClasseMatiere $cm, Trimestre $trimestre, array $rows, string $nom): array
     {
         $entetes = array_map(fn ($v) => Str::slug((string) $v, '_'), array_shift($rows) ?? []);
-        foreach (['matricule', 'nom_complet', 'note'] as $cle) {
-            if (count(array_keys($entetes, $cle, true)) !== 1) {
-                $this->erreurFichier("{$nom} : colonne {$cle} absente ou en double.");
-            }
+
+        if (count(array_keys($entetes, 'matricule', true)) !== 1) {
+            $this->erreurFichier("{$nom} : colonne matricule absente ou en double.");
         }
+
+        $sequences = $trimestre->sequencesRetenues()->values();
+        $colonnes = [];
+
+        foreach ($sequences as $rang => $sequence) {
+            $cle = Str::slug(NoteService::colonne($rang + 1), '_');
+            $trouvees = array_keys($entetes, $cle, true);
+
+            if (count($trouvees) !== 1) {
+                $this->erreurFichier("{$nom} : colonne « ".NoteService::colonne($rang + 1).' » absente ou en double. Conservez les en-têtes du modèle.');
+            }
+
+            $colonnes[$sequence->id] = $trouvees[0];
+        }
+
         $matriculeCol = array_search('matricule', $entetes, true);
-        $noteCol = array_search('note', $entetes, true);
         $eleves = $cm->classe->eleves()->whereNotNull('matricule')->pluck('id', 'matricule');
         $lignes = [];
         $errors = [];
+        $vus = [];
+
         foreach ($rows as $index => $row) {
-            $valeur = $row[$noteCol] ?? null;
-            if ($valeur === null || $valeur === '') {
+            $matricule = trim((string) ($row[$matriculeCol] ?? ''));
+
+            if ($matricule === '') {
                 continue;
             }
-            $matricule = trim((string) ($row[$matriculeCol] ?? ''));
+
             $eleveId = $eleves->get($matricule);
-            if (! $eleveId || ! is_numeric($valeur) || (float) $valeur < 0 || (float) $valeur > 20) {
-                $errors[] = $nom.' — ligne '.($index + 2)." ({$matricule}) : matricule inconnu dans cette classe ou note hors barème (0 à 20).";
+
+            if (! $eleveId) {
+                $errors[] = $nom.' — ligne '.($index + 2)." ({$matricule}) : matricule inconnu dans cette classe.";
 
                 continue;
             }
-            if (isset($lignes[$eleveId])) {
+
+            if (isset($vus[$eleveId])) {
                 $this->erreurFichier("{$nom} : matricule en double ({$matricule}).");
             }
-            $lignes[$eleveId] = ['eleve_id' => $eleveId, 'valeur' => (float) $valeur];
+
+            $vus[$eleveId] = true;
+
+            foreach ($colonnes as $sequenceId => $colonne) {
+                $valeur = $row[$colonne] ?? null;
+
+                if ($valeur === null || $valeur === '') {
+                    continue;
+                }
+
+                if (! is_numeric($valeur) || (float) $valeur < 0 || (float) $valeur > 20) {
+                    $errors[] = $nom.' — ligne '.($index + 2)." ({$matricule}) : note hors barème (0 à 20) « {$valeur} ».";
+
+                    continue;
+                }
+
+                $lignes[] = ['eleve_id' => $eleveId, 'sequence_id' => $sequenceId, 'valeur' => (float) $valeur];
+            }
         }
 
-        return [array_values($lignes), $errors];
+        return [$lignes, $errors];
     }
 
     private function lirePrimaire(Collection $competences, Trimestre $trimestre, array $rows, string $nom, array &$erreurs): array

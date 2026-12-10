@@ -100,6 +100,38 @@ class EnTeteBandeauLegalTest extends TestCase
         );
     }
 
+    /**
+     * L'école écrit sa bande elle-même, comme elle écrit les colonnes de
+     * l'en-tête : sa saisie remplace l'assemblage automatique, qui lui
+     * imposait l'ordre arrêté / adresse / téléphone / courriel et sa
+     * ponctuation.
+     */
+    public function test_la_saisie_de_l_ecole_remplace_la_bande_assemblee(): void
+    {
+        $this->school->update([
+            'address' => 'Carrefour Ngaïkada Bertoua, BP 725',
+            'phone' => '699784441',
+        ]);
+        Setting::set($this->school->id, 'entete_bandeau', '<p><strong>Tél. 681410430</strong></p>');
+
+        $bandeau = $this->rendu()->bandeau($this->school);
+
+        $this->assertStringContainsString('Tél. 681410430', $bandeau);
+        $this->assertStringContainsString('<strong>', $bandeau);
+        // L'assemblage d'origine ne vient plus s'y ajouter.
+        $this->assertStringNotContainsString('Carrefour', $bandeau);
+        $this->assertStringNotContainsString('699784441', $bandeau);
+    }
+
+    /** Laissée vide, elle ne change rien pour qui n'y a pas touché. */
+    public function test_une_saisie_vide_laisse_la_bande_assemblee(): void
+    {
+        $this->school->update(['phone' => '699784441']);
+        Setting::set($this->school->id, 'entete_bandeau', '');
+
+        $this->assertStringContainsString('Tél. 699784441', $this->rendu()->bandeau($this->school));
+    }
+
     /** Un champ vide ne laisse pas de séparateur orphelin (« — — »). */
     public function test_les_champs_vides_ne_laissent_pas_de_separateur_orphelin(): void
     {

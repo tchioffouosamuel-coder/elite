@@ -5,7 +5,6 @@ namespace App\Http\Controllers\Api\V1;
 use App\Helpers\ApiResponse;
 use App\Http\Controllers\Controller;
 use App\Models\Personnel;
-use App\Models\Sequence;
 use App\Models\Trimestre;
 use App\Services\NotesEnseignantService;
 use App\Support\Tenant;
@@ -59,16 +58,15 @@ class NotesEnseignantController extends Controller
         abort_unless(in_array($personnel->school?->type, ['secondaire', 'primaire', 'maternelle'], true), 422,
             "L'établissement de cet enseignant n'est pas renseigné.");
         $affectations = $this->service->affectations($personnel, $request->user());
-        if ($personnel->school->type === 'secondaire') {
-            $request->validate(['sequence_id' => ['required', 'integer']]);
-            $periode = Sequence::whereHas('trimestre.anneeScolaire', fn ($q) => $q->where('school_id', $personnel->school_id))
-                ->findOrFail($request->integer('sequence_id'));
-        } else {
-            $request->validate(['trimestre_id' => ['required', 'integer']]);
-            $periode = Trimestre::whereHas('anneeScolaire', fn ($q) => $q->where('school_id', $personnel->school_id))
-                ->findOrFail($request->integer('trimestre_id'));
-            abort_if($periode->sequencesRetenues()->isEmpty(), 422, 'Aucune séquence configurée pour ce trimestre.');
-        }
+
+        // Le classeur couvre tout le trimestre, au secondaire comme au
+        // primaire : une colonne par séquence retenue. L'enseignant du
+        // secondaire en tenait deux de front, un par séquence, alors que les
+        // retouches de la première arrivent pendant la seconde.
+        $request->validate(['trimestre_id' => ['required', 'integer']]);
+        $periode = Trimestre::whereHas('anneeScolaire', fn ($q) => $q->where('school_id', $personnel->school_id))
+            ->findOrFail($request->integer('trimestre_id'));
+        abort_if($periode->sequencesRetenues()->isEmpty(), 422, 'Aucune séquence configurée pour ce trimestre.');
 
         return [$personnel, $affectations, $periode];
     }

@@ -67,6 +67,95 @@ class MoyennePrimaireService extends BaseService
     private array $memoSequencesEvaluees = [];
 
     /**
+     * Toutes les notes d'une classe, lues d'un coup et rangées par élève et
+     * par compétence.
+     *
+     * Même motif qu'au secondaire ({@see MoyenneService::precharger()}) et
+     * que dans le legacy `_smapp`, qui tirait les notes d'une classe par un
+     * seul `SELECT ... WHERE class_key = ?`. Sans lui, la synthèse d'une
+     * classe de quarante-cinq élèves sur onze compétences posait près de mille
+     * fois la même question, une par couple élève-compétence : supportable en
+     * local, assez lent en production pour que la passerelle abandonne et
+     * rende un 408 dès que la classe dépassait la trentaine d'élèves.
+     *
+     * @var array<string, Collection<int, Note>>
+     */
+    private array $registreNotes = [];
+
+    /** Élèves couverts par le registre : hors de cette liste, on interroge la base. @var array<int, true> */
+    private array $registreEleves = [];
+
+    /** @var array<int, Collection<int, ClasseCompetence>> */
+    private array $memoAffectations = [];
+
+    /** Séquences couvertes, pour ne pas servir un registre bâti sur un autre trimestre. */
+    private string $registreSequences = '';
+
+    /**
+     * Charge en une requête les notes de toute une classe pour un trimestre.
+     *
+     * Facultatif : sans lui, chaque calcul interroge la base comme avant. Les
+     * appelants qui parcourent une classe entière — bulletins, synthèse,
+     * classements — ont tout intérêt à le faire.
+     */
+    public function precharger(Classe $classe, Trimestre $trimestre): void
+    {
+        $sequenceIds = $trimestre->sequencesRetenues()->pluck('id');
+        $eleveIds = $classe->eleves()->where('statut', 'actif')->inscritAnneeActive()->pluck('id');
+
+        $this->registreNotes = [];
+        $this->registreEleves = [];
+        $this->registreSequences = $sequenceIds->sort()->implode(',');
+
+        if ($eleveIds->isEmpty()) {
+            return;
+        }
+
+        $notes = Note::whereIn('eleve_id', $eleveIds)
+            ->whereIn('sequence_id', $sequenceIds)
+            ->whereNotNull('valeur')
+            ->get();
+
+        foreach ($notes as $note) {
+            if ($note->classe_competence_id !== null) {
+                $this->registreNotes[$note->eleve_id.':'.$note->classe_competence_id][] = $note;
+            }
+        }
+
+        foreach ($eleveIds as $eleveId) {
+            $this->registreEleves[$eleveId] = true;
+        }
+    }
+
+    /**
+     * Compétences de la classe de l'élève, lues une fois par classe.
+     *
+     * Chaque élève demandait les siennes, soit une requête de classe, une de
+     * compétences attribuées et une de libellés par élève — pour une liste
+     * identique d'un bout à l'autre de la classe.
+     *
+     * @return Collection<int, ClasseCompetence>
+     */
+    private function affectationsDeLaClasse(Eleve $eleve): Collection
+    {
+        $classeId = $eleve->classe_id;
+
+        if ($classeId === null) {
+            return collect();
+        }
+
+        return $this->memoAffectations[$classeId] ??= ClasseCompetence::where('classe_id', $classeId)
+            ->where('statut', 'actif')->with('competence')->get();
+    }
+
+    /** Le registre couvre-t-il cet élève pour ces séquences ? */
+    private function registreCouvre(Eleve $eleve, Collection $sequenceIds): bool
+    {
+        return isset($this->registreEleves[$eleve->id])
+            && $this->registreSequences === $sequenceIds->sort()->implode(',');
+    }
+
+    /**
      * Oublie les résultats mémorisés.
      *
      * À appeler à l'entrée d'un document : la mémoire ne vaut que pour la
@@ -78,6 +167,10 @@ class MoyennePrimaireService extends BaseService
     {
         $this->memoNotes = [];
         $this->memoSequencesEvaluees = [];
+        $this->registreNotes = [];
+        $this->registreEleves = [];
+        $this->registreSequences = '';
+        $this->memoAffectations = [];
     }
 
     /**
@@ -108,11 +201,13 @@ class MoyennePrimaireService extends BaseService
         $composantes = $classeCompetence->voletsNotes();
         $sequences = $trimestre->sequencesRetenues();
 
-        $notes = Note::where('eleve_id', $eleve->id)
-            ->where('classe_competence_id', $classeCompetence->id)
-            ->whereIn('sequence_id', $sequences->pluck('id'))
-            ->whereNotNull('valeur')
-            ->get();
+        $notes = $this->registreCouvre($eleve, $sequences->pluck('id'))
+            ? collect($this->registreNotes[$eleve->id.':'.$classeCompetence->id] ?? [])
+            : Note::where('eleve_id', $eleve->id)
+                ->where('classe_competence_id', $classeCompetence->id)
+                ->whereIn('sequence_id', $sequences->pluck('id'))
+                ->whereNotNull('valeur')
+                ->get();
 
         $volets = [];
         foreach ($composantes as $composante) {
@@ -204,8 +299,7 @@ class MoyennePrimaireService extends BaseService
      */
     public function moyenneGeneraleEleve(Eleve $eleve, Trimestre $trimestre): array
     {
-        $affectations = $eleve->classe?->classeCompetences()
-            ->where('statut', 'actif')->with('competence')->get() ?? collect();
+        $affectations = $this->affectationsDeLaClasse($eleve);
 
         $totalObtenu = 0.0;
         $totalBareme = 0;
@@ -238,8 +332,7 @@ class MoyennePrimaireService extends BaseService
      */
     public function moyenneSequenceEleve(Eleve $eleve, Sequence $sequence): ?float
     {
-        $affectations = $eleve->classe?->classeCompetences()
-            ->where('statut', 'actif')->with('competence')->get() ?? collect();
+        $affectations = $this->affectationsDeLaClasse($eleve);
 
         $totalObtenu = 0.0;
         $totalBareme = 0;

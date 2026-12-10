@@ -183,6 +183,22 @@ class SettingsCatalog
                 'label_fr' => "Titre du signataire (défaut : La Directrice en maternelle et au primaire, Le Chef d'Établissement au secondaire)",
                 'label_en' => 'Signatory title (defaults to The Head Teacher in nursery and primary, The Principal in secondary)',
             ],
+            /*
+             * Bande sous les trois colonnes de l'en-tête. Elle était composée
+             * d'office à partir de l'arrêté d'ouverture puis de l'adresse, du
+             * téléphone et de l'e-mail de la fiche établissement — un ordre et
+             * une ponctuation que l'école ne pouvait pas changer, alors que
+             * c'est son papier à en-tête. Renseignée, cette ligne remplace
+             * l'assemblage ; laissée vide, rien ne change.
+             */
+            [
+                'key' => 'entete_bandeau',
+                'groupe' => 'documents',
+                'type' => 'richtext',
+                'default' => '',
+                'label_fr' => "Bande sous l'en-tête des documents (téléphone, adresse, arrêté…)",
+                'label_en' => 'Band under the document header (phone, address, order…)',
+            ],
             [
                 'key' => 'mentions_legales',
                 'groupe' => 'documents',

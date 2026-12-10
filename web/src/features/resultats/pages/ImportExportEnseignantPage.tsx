@@ -10,6 +10,7 @@ import { Card } from '@/shared/ui/Card'
 import { Select } from '@/shared/ui/Field'
 import { Spinner, EmptyState } from '@/shared/ui/Feedback'
 import { ImportExportBar } from '@/shared/ui/ImportExportBar'
+import { colonnesImport } from '@/features/notes/saisieSequence'
 import { useAuthStore } from '@/shared/store/authStore'
 import { ResteASaisirBadge } from './ResteASaisirBadge'
 
@@ -26,7 +27,6 @@ export function ImportExportEnseignantPage() {
   const can = useAuthStore((s) => s.can)
   const [personnelId, setPersonnelId] = useState<number | ''>('')
   const [trimestreId, setTrimestreId] = useState<number | ''>('')
-  const [sequenceId, setSequenceId] = useState<number | ''>('')
 
   const { data: personnels, isLoading: chargementPersonnels } = useQuery({
     queryKey: ['personnels', 'import-export'],
@@ -57,10 +57,12 @@ export function ImportExportEnseignantPage() {
   })
   const trimestreActif = trimestres?.find((tr) => tr.is_active) ?? trimestres?.find((tr) => tr.annee_active) ?? trimestres?.[0]
   const trimestre = trimestres?.find((tr) => tr.id === (trimestreId || trimestreActif?.id))
-  const sequence = trimestre?.sequences.find((s) => s.id === (sequenceId || trimestre.sequences[0]?.id))
-  const parametres: Record<string, number> | null = secondaire
-    ? sequence ? { sequence_id: sequence.id } : null
-    : primaire && trimestre ? { trimestre_id: trimestre.id } : null
+  // Le classeur couvre tout le trimestre dans les deux sous-systèmes : une
+  // colonne par séquence. L'enseignant du secondaire en tenait deux de front,
+  // un par séquence, alors que les retouches de la première arrivent encore
+  // pendant la seconde.
+  const parametres: Record<string, number> | null =
+    (secondaire || primaire) && trimestre ? { trimestre_id: trimestre.id } : null
   const affectations = secondaire ? matieres : primaire ? competences : undefined
   const chargement = chargementMatieres || chargementCompetences || chargementTrimestres
 
@@ -80,7 +82,6 @@ export function ImportExportEnseignantPage() {
             onChange={(e) => {
               setPersonnelId(e.target.value ? Number(e.target.value) : '')
               setTrimestreId('')
-              setSequenceId('')
             }}
             disabled={chargementPersonnels}
           >
@@ -98,7 +99,6 @@ export function ImportExportEnseignantPage() {
             value={trimestre?.id ?? ''}
             onChange={(e) => {
               setTrimestreId(e.target.value ? Number(e.target.value) : '')
-              setSequenceId('')
             }}
           >
             {trimestres?.map((tr) => (
@@ -108,19 +108,6 @@ export function ImportExportEnseignantPage() {
             ))}
           </Select>
 
-          {secondaire && trimestre && trimestre.sequences.length > 0 && (
-            <Select
-              label={t('notes.sequence')}
-              value={sequence?.id ?? ''}
-              onChange={(e) => setSequenceId(e.target.value ? Number(e.target.value) : '')}
-            >
-              {trimestre.sequences.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.libelle}
-                </option>
-              ))}
-            </Select>
-          )}
         </div>
       </Card>
 
@@ -137,12 +124,14 @@ export function ImportExportEnseignantPage() {
               {parametres ? (
                 <div className="flex flex-wrap items-center gap-2">
                   <ImportExportBar
-                    key={`${personnelId}-${secondaire ? sequence?.id : trimestre?.id}`}
+                    key={`${personnelId}-${trimestre?.id}`}
                     titreImport={t('import_export_enseignant.title')}
                     importUrl={`personnels/${personnelId}/notes/import`}
                     exportUrl={`personnels/${personnelId}/notes/export`}
                     modeleUrl={`personnels/${personnelId}/notes/modele`}
-                    colonnes={secondaire ? ['Matricule', 'Nom complet', 'Note'] : ['Matricule', 'Nom complet', t('import_export_enseignant.competences')]}
+                    colonnes={secondaire
+                      ? colonnesImport(trimestre?.sequences.length ?? 2)
+                      : ['Matricule', 'Nom complet', t('import_export_enseignant.competences')]}
                     nomFichier={`notes-${enseignant?.nom_complet ?? personnelId}`}
                     exportParams={parametres}
                     extraFields={parametres}

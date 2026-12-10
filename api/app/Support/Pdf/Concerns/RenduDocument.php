@@ -394,6 +394,25 @@ trait RenduDocument
      */
     protected function bandeauLegal(School $school): string
     {
+        /*
+         * L'école peut écrire cette bande elle-même, comme elle écrit les deux
+         * colonnes de l'en-tête : c'est son papier à en-tête, et l'assemblage
+         * automatique lui imposait un ordre et une ponctuation. Renseignée,
+         * sa saisie remplace tout le reste ; vide, on retombe sur l'assemblage
+         * d'origine, et rien ne bouge pour qui n'y a pas touché.
+         */
+        $saisie = EnTeteHtml::render(Setting::get(
+            $school->id,
+            'entete_bandeau',
+            SettingsCatalog::default('entete_bandeau'),
+        ));
+
+        if ($saisie !== '') {
+            return '<tr><td colspan="3" style="padding-top:1mm;font-size:2.2mm;line-height:1.3;">'
+                .$saisie
+                .'</td></tr>';
+        }
+
         $lignes = [];
 
         // Un établissement du secondaire a une « autorisation d'ouverture »,

@@ -123,6 +123,16 @@ class SyntheseTrimestrielleService extends BaseService
         $sequences = $trimestre->sequencesRetenues()->values();
         abort_if($sequences->isEmpty(), 422, 'Aucune séquence configurée pour ce trimestre.');
 
+        /*
+         * Toutes les notes de la classe en une requête, plutôt qu'une par
+         * élève et par unité. Sans cela, la synthèse d'une classe de
+         * quarante-cinq élèves en posait près de mille, et la passerelle
+         * abandonnait — le 408 constaté dès la trentaine d'élèves.
+         */
+        $moteur = $secondaire ? $this->moyennes : $this->moyennesPrimaire;
+        $moteur->oublierCalculs();
+        $moteur->precharger($classe, $trimestre);
+
         $affectations = $this->affectations($classe, $secondaire);
         abort_if($affectations->isEmpty(), 422, "Aucune matière n'est attribuée à cette classe.");
 
