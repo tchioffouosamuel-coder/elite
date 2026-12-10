@@ -134,7 +134,16 @@ class BulletinGenerator
     {
         // L'habillage de la maquette de l'école, le même qu'au primaire et à
         // la maternelle : on encadre au lieu de remplir ({@see MaquetteBulletin}).
-        return '<style>'.$this->stylesBase().MaquetteBulletin::css().'</style>';
+        return '<style>'.$this->stylesBase().MaquetteBulletin::css()
+            // La grille du secondaire respire plus que celle du primaire, qui
+            // partage les mêmes classes. Le primaire porte jusqu'à une
+            // trentaine de lignes et tient sur une page au millimètre près ;
+            // le bulletin du secondaire en compte une par matière et laissait
+            // le tiers inférieur de la page vide. Il rend donc cet espace à la
+            // lisibilité, sans toucher au réglage partagé.
+            .'.grille-sec td,.grille-sec th{font-size:2.8mm;line-height:1.3;padding:0.5mm 1px;}'
+            .'.grille-sec .mini{font-size:2.5mm;line-height:1.25;}'
+            .'</style>';
     }
 
     /** En-tête bilingue à trois colonnes : mentions FR, logo, mentions EN. */
@@ -255,7 +264,7 @@ class BulletinGenerator
         foreach ($bulletin['groupes'] as $lignes) {
             foreach ($lignes as $ligne) {
                 $corps .= '<tr>'
-                    .'<td class="left mini"><b style="font-size:2.5mm;">'.$this->e($ligne['matiere']).'</b><br>'
+                    .'<td class="left mini"><b style="font-size:2.9mm;">'.$this->e($ligne['matiere']).'</b><br>'
                     .'<span>'.$this->e($ligne['enseignant']).'</span></td>'
                     .'<td class="left mini">'.$this->competences($ligne['competences']).'</td>';
 
@@ -274,7 +283,7 @@ class BulletinGenerator
             }
         }
 
-        return '<table class="grille-maq">'.$entete.$corps.'</table>';
+        return '<table class="grille-maq grille-sec">'.$entete.$corps.'</table>';
     }
 
     /**
@@ -331,7 +340,7 @@ class BulletinGenerator
             $this->libelleMention($bulletin['mention_conduite']),
         ])->filter()->implode(' · ') ?: '—';
 
-        return '<table class="grille-maq"><tr>'
+        return '<table class="grille-maq grille-sec"><tr>'
             .'<th style="width:25%;">'.$this->bi('Travail', 'Work', MaquetteBulletin::CADRE).'</th>'
             .'<th style="width:20%;">'.$this->bi('Conduite', 'Conduct', MaquetteBulletin::CADRE).'</th>'
             .'<th style="width:35%;">'.$this->bi('Appréciations', 'Remarks', MaquetteBulletin::CADRE).'</th>'
@@ -410,7 +419,7 @@ class BulletinGenerator
         $corps .= '</tr>';
 
         return '<span class="legende">'.$this->legendeSigles().'</span>'
-            .'<table class="grille-maq">'.$entete.$corps.'</table>';
+            .'<table class="grille-maq grille-sec">'.$entete.$corps.'</table>';
     }
 
     /**

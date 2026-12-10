@@ -149,8 +149,13 @@ class BulletinLangueTest extends TestCase
         $this->assertStringContainsString('class="cartouche-maq"', $html);
         $this->assertStringContainsString('class="nom-maq"', $html);
 
-        // Les trois grilles portent l'habillage partagé.
-        $this->assertSame(3, substr_count($html, 'class="grille-maq"'));
+        // Les trois grilles portent l'habillage partagé. L'assertion s'ancre
+        // sur la balise et non sur l'attribut entier : la grille du secondaire
+        // porte une seconde classe, qui l'agrandit sans toucher au primaire.
+        $this->assertSame(3, substr_count($html, '<table class="grille-maq'));
+
+        // Et cette seconde classe est bien là, sur les trois.
+        $this->assertSame(3, substr_count($html, 'grille-maq grille-sec'));
 
         // Le titre reprend la composition à deux couleurs du primaire.
         $this->assertStringContainsString('class="titre-maq"', $html);
