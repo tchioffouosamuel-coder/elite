@@ -42,6 +42,82 @@ class MoyenneService extends BaseService
     private array $memoAffectations = [];
 
     /**
+     * Toutes les notes d'une classe, lues d'un coup et rangées en mémoire.
+     *
+     * `[eleve_id][classe_matiere_id] => list<float>` pour les moyennes, et
+     * `[eleve_id] => nombre de séquences évaluées` pour le diviseur du mode
+     * « zéro ». Le motif vient du legacy `_smapp`, qui chargeait les notes
+     * d'une classe par un seul `SELECT ... WHERE class_key = ?` : c'est ce
+     * qui le rendait rapide là où le portage interroge la base élève par
+     * élève et matière par matière. Un aller-retour vers la base coûte le
+     * même prix qu'on rapporte une note ou mille — c'est le trajet qui pèse.
+     *
+     * @var array<int, array<int, list<float>>>
+     */
+    private array $registreNotes = [];
+
+    /** @var array<int, int> */
+    private array $registreSequencesEvaluees = [];
+
+    /** Élèves couverts par le registre : hors de cette liste, on interroge la base. @var array<int, true> */
+    private array $registreEleves = [];
+
+    /** Séquences couvertes, pour ne pas servir un registre bâti sur un autre trimestre. */
+    private string $registreSequences = '';
+
+    /**
+     * Charge en une requête les notes de toute une classe pour un trimestre.
+     *
+     * Facultatif : sans lui, chaque calcul interroge la base comme avant. Les
+     * appelants qui éditent un document entier — une liasse de bulletins —
+     * ont tout intérêt à le faire ; un calcul isolé n'en a pas besoin.
+     *
+     * Les notes ne sont pas restreintes aux matières actives de la classe :
+     * le diviseur du mode « zéro » compte les séquences évaluées TOUTES
+     * matières confondues, y compris une affectation devenue inactive depuis.
+     */
+    public function precharger(Classe $classe, Trimestre $trimestre): void
+    {
+        $sequenceIds = $trimestre->sequencesRetenues()->pluck('id');
+        $eleveIds = $classe->eleves()->where('statut', 'actif')->inscritAnneeActive()->pluck('id');
+
+        $this->registreNotes = [];
+        $this->registreSequencesEvaluees = [];
+        $this->registreEleves = [];
+        $this->registreSequences = $sequenceIds->sort()->implode(',');
+
+        if ($eleveIds->isEmpty()) {
+            return;
+        }
+
+        $sequencesVues = [];
+
+        Note::whereIn('eleve_id', $eleveIds)
+            ->whereIn('sequence_id', $sequenceIds)
+            ->whereNotNull('valeur')
+            ->select(['eleve_id', 'classe_matiere_id', 'sequence_id', 'valeur'])
+            ->each(function (Note $note) use (&$sequencesVues) {
+                if ($note->classe_matiere_id !== null) {
+                    $this->registreNotes[$note->eleve_id][$note->classe_matiere_id][] = (float) $note->valeur;
+                }
+
+                $sequencesVues[$note->eleve_id][$note->sequence_id] = true;
+            });
+
+        foreach ($eleveIds as $eleveId) {
+            $this->registreEleves[$eleveId] = true;
+            $this->registreSequencesEvaluees[$eleveId] = count($sequencesVues[$eleveId] ?? []);
+        }
+    }
+
+    /** Le registre couvre-t-il cet élève pour ces séquences ? */
+    private function registreCouvre(Eleve $eleve, Collection $sequenceIds): bool
+    {
+        return isset($this->registreEleves[$eleve->id])
+            && $this->registreSequences === $sequenceIds->sort()->implode(',');
+    }
+
+    /**
      * Oublie ce qui a été calculé.
      *
      * À appeler à l'entrée d'un document : la mémoire ne vaut que pour la
@@ -54,6 +130,10 @@ class MoyenneService extends BaseService
         $this->memoMoyennes = [];
         $this->memoSequencesEvaluees = [];
         $this->memoAffectations = [];
+        $this->registreNotes = [];
+        $this->registreSequencesEvaluees = [];
+        $this->registreEleves = [];
+        $this->registreSequences = '';
     }
 
     public function moyenneMatiereEleve(Eleve $eleve, ClasseMatiere $classeMatiere, Trimestre $trimestre): ?float
@@ -76,11 +156,13 @@ class MoyenneService extends BaseService
     {
         $sequenceIds = $trimestre->sequencesRetenues()->pluck('id');
 
-        $notes = Note::where('eleve_id', $eleve->id)
-            ->where('classe_matiere_id', $classeMatiere->id)
-            ->whereIn('sequence_id', $sequenceIds)
-            ->whereNotNull('valeur')
-            ->pluck('valeur');
+        $notes = $this->registreCouvre($eleve, $sequenceIds)
+            ? collect($this->registreNotes[$eleve->id][$classeMatiere->id] ?? [])
+            : Note::where('eleve_id', $eleve->id)
+                ->where('classe_matiere_id', $classeMatiere->id)
+                ->whereIn('sequence_id', $sequenceIds)
+                ->whereNotNull('valeur')
+                ->pluck('valeur');
 
         if ($notes->isEmpty()) {
             return null; // aucune note saisie : matière exclue pour cet élève (pas de 0 imposé)
@@ -105,6 +187,10 @@ class MoyenneService extends BaseService
      */
     private function sequencesEvaluees(Eleve $eleve, $sequenceIds): int
     {
+        if ($this->registreCouvre($eleve, $sequenceIds)) {
+            return $this->registreSequencesEvaluees[$eleve->id] ?? 0;
+        }
+
         $cle = $eleve->id.':'.$sequenceIds->sort()->implode(',');
 
         return $this->memoSequencesEvaluees[$cle] ??= Note::where('eleve_id', $eleve->id)

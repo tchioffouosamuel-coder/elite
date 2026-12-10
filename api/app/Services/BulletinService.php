@@ -38,6 +38,12 @@ class BulletinService extends BaseService
         // temps du document, et on repart d'une mémoire vide à chaque appel
         // pour qu'un processus persistant ne serve pas celles de la veille.
         $this->moyennes->oublierCalculs();
+        $this->classementsSequence = [];
+        $this->classementsTrimestre = [];
+
+        // Toutes les notes de la classe en une requête, plutôt qu'une par
+        // élève et par matière — le motif du legacy `_smapp`.
+        $this->moyennes->precharger($classe, $trimestre);
 
         $sequences = $trimestre->sequencesRetenues();
         $tousEleves = $classe->eleves()->where('statut', 'actif')->inscritAnneeActive()->orderBy('nom_complet')->get();
@@ -292,7 +298,10 @@ class BulletinService extends BaseService
         $classe = $eleve->classe;
 
         return $trimestres->map(function (Trimestre $trimestre) use ($eleve, $classe) {
-            $classement = $this->moyennes->classementGeneral($classe, $trimestre);
+            // Même remarque : le classement général d'un trimestre ne dépend
+            // pas de l'élève qui le consulte.
+            $classement = $this->classementsTrimestre[$trimestre->id]
+                ??= $this->moyennes->classementGeneral($classe, $trimestre);
             $ligne = $classement->first(fn ($r) => $r['eleve']->id === $eleve->id);
 
             return [
@@ -310,13 +319,47 @@ class BulletinService extends BaseService
     }
 
     /**
+     * Classements par séquence déjà calculés, le temps d'une liasse.
+     *
+     * @var array<int, Collection<int, array{eleve_id: int, moyenne: ?float, rang: ?int}>>
+     */
+    private array $classementsSequence = [];
+
+    /**
+     * Classements généraux par trimestre, pour le tableau de rappel.
+     *
+     * @var array<int, Collection<int, array{eleve: Eleve, moyenne: ?float, rang: ?int}>>
+     */
+    private array $classementsTrimestre = [];
+
+    /**
      * Moyenne pondérée de l'élève sur une séquence isolée, et son rang dans la
      * classe pour cette même séquence.
+     *
+     * Le classement porte sur TOUTE la classe : il ne dépend pas de l'élève
+     * pour qui on l'interroge. Il était pourtant refait pour chacun — trois
+     * requêtes par élève, par séquence et par trimestre, soit la moitié de ce
+     * que coûtait encore une liasse après le préchargement des notes. Il se
+     * calcule désormais une fois par séquence.
      *
      * @return array{moyenne: ?float, rang: ?int}
      */
     private function moyenneSequence(Eleve $eleve, Classe $classe, int $sequenceId): array
     {
+        $ligne = $this->classementSequence($classe, $sequenceId)->firstWhere('eleve_id', $eleve->id);
+
+        return ['moyenne' => $ligne['moyenne'] ?? null, 'rang' => $ligne['rang'] ?? null];
+    }
+
+    /**
+     * @return Collection<int, array{eleve_id: int, moyenne: ?float, rang: ?int}>
+     */
+    private function classementSequence(Classe $classe, int $sequenceId): Collection
+    {
+        if (isset($this->classementsSequence[$sequenceId])) {
+            return $this->classementsSequence[$sequenceId];
+        }
+
         $affectations = $classe->classeMatieres()->where('statut', 'actif')->get()->keyBy('id');
 
         $notesParEleve = Note::whereIn('classe_matiere_id', $affectations->keys())
@@ -341,8 +384,6 @@ class BulletinService extends BaseService
             ];
         });
 
-        $ligne = $this->moyennes->classer($rows)->firstWhere('eleve_id', $eleve->id);
-
-        return ['moyenne' => $ligne['moyenne'] ?? null, 'rang' => $ligne['rang'] ?? null];
+        return $this->classementsSequence[$sequenceId] = $this->moyennes->classer($rows);
     }
 }
