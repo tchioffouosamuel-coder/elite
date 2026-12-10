@@ -44,6 +44,7 @@ use App\Http\Controllers\Api\V1\DesktopProvisioningController;
 use App\Http\Controllers\Api\V1\DetteAnterieureController;
 use App\Http\Controllers\Api\V1\DeviceTokenController;
 use App\Http\Controllers\Api\V1\DocumentController;
+use App\Http\Controllers\Api\V1\DocumentGenereController;
 use App\Http\Controllers\Api\V1\EleveController;
 use App\Http\Controllers\Api\V1\EleveEspaceController;
 use App\Http\Controllers\Api\V1\EleveRapportsController;
@@ -188,6 +189,14 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
     // Aperçu PDF d'un document Word de la bibliothèque : lien signé et
     // temporaire, remis uniquement dans les listes que le compte voit déjà
     // (cf. BibliothequeDocument::apercu_url).
+    // Retrait d'un document fabriqué en arrière-plan : lien signé et
+    // temporaire, remis par l'écran de suivi au compte qui l'a demandé. Pas
+    // d'`auth:sanctum` — c'est ce qui permet au navigateur d'ouvrir le PDF
+    // lui-même, sans le charger en mémoire pour le réafficher ensuite.
+    Route::get('documents-generes/{id}/fichier', [DocumentGenereController::class, 'fichier'])
+        ->middleware('signed')
+        ->name('documents-generes.fichier');
+
     Route::get('bibliotheque/{id}/apercu', [BibliothequeController::class, 'apercu'])
         ->whereNumber('id')
         ->middleware('signed')
@@ -1016,6 +1025,9 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
 
             Route::middleware('permission:bulletins.view')->group(function () {
                 Route::get('classes/{classeId}/bulletins-primaire', [BulletinPrimaireController::class, 'classe'])->name('bulletins-primaire.classe');
+                // Demande la liasse et rend un identifiant : la génération
+                // vit dans un travail de file d'attente, plus dans la requête.
+                Route::post('classes/{classeId}/bulletins-primaire/demander', [BulletinPrimaireController::class, 'demander'])->name('bulletins-primaire.demander');
                 Route::get('eleves/{eleveId}/bulletin-primaire', [BulletinPrimaireController::class, 'show'])->name('bulletins-primaire.show');
             });
 
@@ -1052,6 +1064,8 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
                 Route::get('palmares/pdf', [ResultatController::class, 'palmaresPdf'])->name('resultats.palmares.pdf');
                 Route::get('eleves/{eleveId}/bulletin', [BulletinController::class, 'show'])->name('eleves.bulletin');
                 Route::get('classes/{classeId}/bulletins', [BulletinController::class, 'classe'])->name('classes.bulletins');
+                Route::post('classes/{classeId}/bulletins/demander', [BulletinController::class, 'demander'])->name('classes.bulletins.demander');
+                Route::get('documents-generes/{id}', [DocumentGenereController::class, 'show'])->name('documents-generes.show');
 
                 // Statistiques globales de l'établissement (équivalent des pages
                 // generate_*_stats_batch_advanced.php de _smapp).

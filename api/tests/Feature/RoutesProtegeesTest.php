@@ -101,6 +101,13 @@ class RoutesProtegeesTest extends TestCase
         // temporaire, distribuée seulement avec la liste que le compte voit.
         'api.v1.bibliotheque.apercu',
 
+        // Retrait d'une liasse fabriquée en arrière-plan : URL signée et
+        // temporaire, remise par l'écran de suivi au compte qui a demandé la
+        // génération — et qui avait donc déjà le privilège de la voir. C'est
+        // ce qui permet au navigateur d'ouvrir le PDF lui-même, sans jeton à
+        // porter dans un en-tête.
+        'api.v1.documents-generes.fichier',
+
         // Rapport de livraison SMS : rappelé par la passerelle SMS elle-même,
         // jamais par un compte de l'application — son authenticité vient de
         // son propre mécanisme (jeton/signature du fournisseur), pas d'un
@@ -233,6 +240,7 @@ class RoutesProtegeesTest extends TestCase
         'api.v1.verify.show',
         'api.v1.verify.document',
         'api.v1.bibliotheque.apercu',
+        'api.v1.documents-generes.fichier',
         'api.v1.sms.dlr-callback',
 
         // Bootstrap d'une instance locale desktop : aucun jeton n'existe

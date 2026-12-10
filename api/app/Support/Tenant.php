@@ -16,6 +16,31 @@ class Tenant
         return app('tenant.school_id');
     }
 
+    /**
+     * Pose le périmètre hors d'une requête HTTP.
+     *
+     * `ScopeEtablissement` le résout depuis l'en-tête et le compte connecté,
+     * mais un travail de file d'attente n'a ni l'un ni l'autre : sans ce
+     * point d'entrée, `schoolIds()` n'aurait rien à lire et les requêtes
+     * scopées ne verraient aucune donnée. L'appelant doit donc dire de quel
+     * établissement relève ce qu'il fabrique — ici, celui du document
+     * demandé, et pas un autre.
+     *
+     * @param  list<int>  $schoolIds
+     */
+    public static function poser(array $schoolIds): void
+    {
+        $schoolIds = array_values(array_unique(array_map('intval', $schoolIds)));
+        $premier = $schoolIds[0] ?? null;
+
+        // bind() plutôt qu'instance(), pour la même raison que dans
+        // ScopeEtablissement : une valeur nulle serait ensuite introuvable.
+        app()->bind('tenant.school_id', fn () => $premier);
+        app()->bind('tenant.school_ids', fn () => $schoolIds);
+        app()->bind('tenant.is_aggregate', fn () => count($schoolIds) > 1);
+        app()->bind('tenant.niveau_id', fn () => null);
+    }
+
     /** @return list<int> */
     public static function schoolIds(): array
     {

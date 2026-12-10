@@ -197,13 +197,147 @@ export async function ouvrirBulletin(
   return ouvrirPdf(url, trimestreId);
 }
 
-/** Tous les bulletins de la classe dans un document unique, un élève par page. */
+/** État d'un document fabriqué en arrière-plan (cf. DocumentGenereController). */
+export interface DocumentGenereEtat {
+  id: string
+  statut: "en_attente" | "en_cours" | "pret" | "echoue"
+  progression: number
+  libelle: string
+  nom_fichier: string
+  taille: number | null
+  erreur: string | null
+  lien: string | null
+}
+
+/** Intervalle entre deux interrogations de l'état, et patience maximale. */
+const SUIVI_INTERVALLE_MS = 2000
+const SUIVI_LIMITE_MS = 5 * 60 * 1000
+
+export async function demanderLiasseBulletins(
+  classeId: number,
+  trimestreId?: number,
+  ecoleType?: TypeEcole | null,
+  forcer = false,
+): Promise<DocumentGenereEtat> {
+  const url = `${endpoint(classeId, "bulletins", ecoleType)}/demander`
+  const { data } = await http.post<ApiResponse<DocumentGenereEtat>>(url, {
+    ...(trimestreId ? { trimestre_id: trimestreId } : {}),
+    ...(forcer ? { forcer: true } : {}),
+  })
+
+  return data.data
+}
+
+export async function suivreDocument(id: string): Promise<DocumentGenereEtat> {
+  const { data } = await http.get<ApiResponse<DocumentGenereEtat>>(`/documents-generes/${id}`)
+  return data.data
+}
+
+/**
+ * Page d'attente écrite dans l'onglet pendant la fabrication.
+ *
+ * L'onglet doit être ouvert dans le geste de l'utilisateur, sans quoi le
+ * navigateur le bloque — mais la liasse n'est pas prête à cet instant. Plutôt
+ * que de laisser une page blanche une demi-minute, on y écrit de quoi
+ * comprendre ce qui se passe.
+ */
+function pageAttente(fenetre: Window | null, libelle: string): void {
+  if (!fenetre) return
+
+  fenetre.document.write(`<!doctype html><html lang="fr"><head><meta charset="utf-8">
+    <title>${libelle}</title>
+    <style>
+      body{font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;
+           height:100vh;margin:0;color:#1b3b6b;background:#f7f9fc}
+      .boite{text-align:center;max-width:32rem;padding:2rem}
+      .tourne{width:2.5rem;height:2.5rem;margin:0 auto 1.5rem;border:3px solid #d7e2f0;
+              border-top-color:#1b3b6b;border-radius:50%;animation:t 1s linear infinite}
+      @keyframes t{to{transform:rotate(360deg)}}
+      p{color:#5b6b85;line-height:1.5}
+    </style></head>
+    <body><div class="boite"><div class="tourne"></div>
+      <h1 style="font-size:1.1rem">${libelle}</h1>
+      <p>Le document est en cours de préparation. Cet onglet s'ouvrira
+         automatiquement dès qu'il sera prêt — vous pouvez continuer à
+         travailler dans l'autre onglet.</p>
+    </div></body></html>`)
+  fenetre.document.close()
+}
+
+function pageErreur(fenetre: Window | null, message: string): void {
+  if (!fenetre) return
+
+  fenetre.document.write(`<!doctype html><html lang="fr"><head><meta charset="utf-8">
+    <title>Génération interrompue</title>
+    <style>body{font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;
+    height:100vh;margin:0;color:#8a2a2a;background:#fdf6f6;text-align:center;padding:2rem}</style></head>
+    <body><div><h1 style="font-size:1.1rem">Génération interrompue</h1>
+    <p style="color:#6b5b5b">${message}</p></div></body></html>`)
+  fenetre.document.close()
+}
+
+/**
+ * Demande la liasse, patiente, puis ouvre le PDF.
+ *
+ * La génération ne tient plus dans une requête : une classe de cinquante
+ * élèves demandait une trentaine de secondes au serveur, assez pour que la
+ * passerelle abandonne et que le conteneur soit tué par sa sonde de vivacité.
+ * On demande, on suit l'état, et on ouvre le lien signé — lien qui se suffit
+ * à lui-même, sans jeton à porter : le navigateur ouvre un vrai fichier, et
+ * non plus un blob reconstitué en mémoire.
+ */
+async function ouvrirLiasse(
+  classeId: number,
+  trimestreId?: number,
+  ecoleType?: TypeEcole | null,
+): Promise<void> {
+  const fenetre = window.open("", "_blank")
+
+  try {
+    let etat = await demanderLiasseBulletins(classeId, trimestreId, ecoleType)
+    pageAttente(fenetre, etat.libelle)
+
+    const limite = Date.now() + SUIVI_LIMITE_MS
+
+    while (etat.statut !== "pret" && etat.statut !== "echoue") {
+      if (Date.now() > limite) {
+        throw new Error("La préparation prend un temps inhabituel. Réessayez dans un moment.")
+      }
+
+      await new Promise((r) => setTimeout(r, SUIVI_INTERVALLE_MS))
+      etat = await suivreDocument(etat.id)
+    }
+
+    if (etat.statut === "echoue" || !etat.lien) {
+      throw new Error(etat.erreur ?? "La génération a échoué.")
+    }
+
+    if (fenetre) {
+      fenetre.location.href = etat.lien
+    } else {
+      // Onglet bloqué par le navigateur : le document existe, on le propose
+      // depuis la page courante plutôt que de perdre le travail fait.
+      window.open(etat.lien, "_blank")
+    }
+  } catch (e) {
+    const message = e instanceof Error ? e.message : "La génération a échoué."
+    pageErreur(fenetre, message)
+    throw e
+  }
+}
+
+/**
+ * Tous les bulletins de la classe dans un document unique, un élève par page.
+ *
+ * Passe par la fabrication en arrière-plan : les appelants n'ont rien à
+ * changer, l'attente et l'ouverture sont gérées ici.
+ */
 export async function ouvrirBulletinsClasse(
   classeId: number,
   trimestreId?: number,
   ecoleType?: TypeEcole | null,
 ): Promise<void> {
-  return ouvrirPdf(endpoint(classeId, "bulletins", ecoleType), trimestreId);
+  return ouvrirLiasse(classeId, trimestreId, ecoleType);
 }
 
 /**

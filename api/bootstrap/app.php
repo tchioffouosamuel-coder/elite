@@ -4,6 +4,7 @@ use App\Console\Commands\AlerteAbsenceNonEnregistreeCommand;
 use App\Console\Commands\AlerteMoratoireExpireCommand;
 use App\Console\Commands\EnvoyerRapportHebdomadaireParents;
 use App\Console\Commands\PurgerCacheRendus;
+use App\Console\Commands\PurgerDocumentsGeneres;
 use App\Console\Commands\PurgerJournalAudit;
 use App\Console\Commands\RappelEcheancesCommand;
 use App\Helpers\ApiResponse;
@@ -61,6 +62,28 @@ return Application::configure(basePath: dirname(__DIR__))
         // Dans la foulée : les reçus mis en cache que plus personne ne
         // réimprime (cf. App\Support\Pdf\CacheRendus).
         $schedule->command(PurgerCacheRendus::class)->dailyAt('03:10');
+
+        // Les liasses de bulletins arrivées à expiration : leur contenu vit
+        // en base, faute de disque partagé entre les pods.
+        $schedule->command(PurgerDocumentsGeneres::class)->dailyAt('03:20');
+
+        /*
+         * Filet de sécurité pour la file d'attente.
+         *
+         * La génération des liasses est le premier travail de fond de
+         * l'application : si aucun worker dédié ne tourne, un bulletin
+         * demandé resterait indéfiniment « en attente ». Le planificateur
+         * vide donc la file lui-même, chaque minute, en s'arrêtant dès
+         * qu'elle est vide et avant la minute suivante.
+         *
+         * Ce n'est qu'un filet : un worker dédié prend le travail dans la
+         * seconde, là où ceci le fait attendre jusqu'à une minute.
+         * `withoutOverlapping` empêche deux vidages concurrents.
+         */
+        $schedule->command('queue:work --stop-when-empty --max-time=50 --tries=2')
+            ->everyMinute()
+            ->withoutOverlapping()
+            ->runInBackground();
     })
     ->withMiddleware(function (Middleware $middleware): void {
         // Render (comme tout hébergeur derrière un load balancer) termine le

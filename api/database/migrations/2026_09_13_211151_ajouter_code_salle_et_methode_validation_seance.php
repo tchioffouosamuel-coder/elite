@@ -19,6 +19,18 @@ return new class extends Migration
      */
     public function up(): void
     {
+        /*
+         * La production porte déjà ce changement, appliqué sous un autre nom
+         * de migration : sa table `migrations` compte 57 lignes absentes de
+         * ce dépôt (imports `seed_smapp_*`, migrations renommées depuis), et
+         * celle-ci n'y figure pas. Sans cette garde, le prochain `migrate` la
+         * rejouerait et échouerait sur un objet existant, emportant avec lui
+         * toutes les migrations suivantes.
+         */
+        if (Schema::hasColumn('classes', 'code_salle')) {
+            return;
+        }
+
         Schema::table('classes', function (Blueprint $table) {
             $table->string('code_salle', 8)->nullable()->unique()->after('qr_token');
         });

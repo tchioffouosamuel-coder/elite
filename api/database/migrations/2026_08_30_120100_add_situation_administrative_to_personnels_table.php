@@ -14,6 +14,18 @@ return new class extends Migration
      */
     public function up(): void
     {
+        /*
+         * La production porte déjà ce changement, appliqué sous un autre nom
+         * de migration : sa table `migrations` compte 57 lignes absentes de
+         * ce dépôt (imports `seed_smapp_*`, migrations renommées depuis), et
+         * celle-ci n'y figure pas. Sans cette garde, le prochain `migrate` la
+         * rejouerait et échouerait sur un objet existant, emportant avec lui
+         * toutes les migrations suivantes.
+         */
+        if (Schema::hasColumn('personnels', 'type_contrat')) {
+            return;
+        }
+
         Schema::table('personnels', function (Blueprint $table) {
             $table->enum('type_contrat', ['CDI', 'CDD'])->nullable()->after('statut');
             $table->enum('statut_contrat', ['essai', 'permanent', 'vacataire'])->nullable()->after('type_contrat');
