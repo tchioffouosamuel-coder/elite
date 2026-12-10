@@ -5,10 +5,10 @@ namespace App\Http\Controllers\Api\V1;
 use App\Helpers\ApiResponse;
 use App\Http\Controllers\Controller;
 use App\Models\DocumentGenere;
+use App\Support\LienSigne;
 use App\Support\Tenant;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\URL;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -80,13 +80,23 @@ class DocumentGenereController extends Controller
                 // l'écran reçoit de quoi agir, pas une trace d'exception.
                 ? "La génération a échoué. Réessayez, et prévenez l'administrateur si cela se reproduit."
                 : null,
-            'lien' => $document->estPret()
-                ? URL::temporarySignedRoute(
-                    'api.v1.documents-generes.fichier',
-                    now()->addMinutes(self::LIEN_MINUTES),
-                    ['id' => $document->id],
-                )
-                : null,
+            'lien' => $document->estPret() ? self::lienDeRetrait($document) : null,
         ];
+    }
+
+    /**
+     * Le lien de retrait.
+     *
+     * Signe sur le chemin seul : le schema et l'hote ne sont pas maitrises
+     * par le serveur derriere un proxy qui termine le TLS
+     * ({@see LienSigne}).
+     */
+    private static function lienDeRetrait(DocumentGenere $document): string
+    {
+        return LienSigne::temporaire(
+            'api.v1.documents-generes.fichier',
+            now()->addMinutes(self::LIEN_MINUTES),
+            ['id' => $document->id],
+        );
     }
 }

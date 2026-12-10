@@ -198,6 +198,56 @@ class LiasseBulletinsAsynchroneTest extends TestCase
         $this->assertNotSame($id, DocumentGenere::where('statut', DocumentGenere::EN_ATTENTE)->first()->id);
     }
 
+    /**
+     * Le lien remis au navigateur part en https, meme quand l'application
+     * croit la requete en clair.
+     *
+     * C'est le cas en production : le proxy termine le TLS sans l'annoncer,
+     * Laravel garde le port 443 avec un schema http, et composait un
+     * `http://hote:443/...` que nginx refuse par un 400.
+     */
+    public function test_le_lien_part_en_https_derriere_un_proxy_muet(): void
+    {
+        $id = $this->demander()->json('data.id');
+
+        (new GenererLiasseBulletins($id, $this->classe->id, $this->trimestre->id, false))
+            ->handle(app(BulletinService::class), app(BulletinPrimaireService::class));
+
+        // La forme exacte de la production : http sur le port 443.
+        $lien = $this->actingAs($this->admin, 'sanctum')
+            ->getJson("http://elites.example.test:443/api/v1/documents-generes/{$id}")
+            ->assertOk()
+            ->json('data.lien');
+
+        $this->assertStringStartsWith('https://elites.example.test/api/v1/', $lien);
+        $this->assertStringNotContainsString(':443', $lien);
+    }
+
+    /**
+     * La signature ne porte que sur le chemin : elle survit a un schema ou un
+     * hote reecrits en route. Signee en absolu, elle dependait d'une valeur
+     * que le serveur ne maitrise pas.
+     */
+    public function test_la_signature_survit_a_un_hote_reecrit(): void
+    {
+        $id = $this->demander()->json('data.id');
+
+        (new GenererLiasseBulletins($id, $this->classe->id, $this->trimestre->id, false))
+            ->handle(app(BulletinService::class), app(BulletinPrimaireService::class));
+
+        // Lien compose sous un hote, puis retire sous un autre.
+        $lien = $this->actingAs($this->admin, 'sanctum')
+            ->getJson("http://elites.example.test:443/api/v1/documents-generes/{$id}")
+            ->json('data.lien');
+
+        $chemin = '/'.ltrim((string) parse_url($lien, PHP_URL_PATH), '/')
+            .'?'.parse_url($lien, PHP_URL_QUERY);
+
+        $reponse = $this->get($chemin);
+        $reponse->assertOk();
+        $this->assertStringStartsWith('%PDF', $reponse->getContent());
+    }
+
     /** Sans signature valable, le fichier ne se retire pas. */
     public function test_le_fichier_exige_une_signature(): void
     {

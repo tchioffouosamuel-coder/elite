@@ -193,13 +193,18 @@ Route::prefix('v1')->name('api.v1.')->group(function () {
     // temporaire, remis par l'écran de suivi au compte qui l'a demandé. Pas
     // d'`auth:sanctum` — c'est ce qui permet au navigateur d'ouvrir le PDF
     // lui-même, sans le charger en mémoire pour le réafficher ensuite.
+    // `signed:relative` et non `signed` : la signature ne porte que sur le
+    // chemin et la requete, jamais sur le schema ni l'hote. Derriere un proxy
+    // qui termine le TLS, Laravel ne voit pas toujours le https, et une
+    // signature absolue depend alors d'une valeur que le serveur ne maitrise
+    // pas (cf. DocumentGenereController::lienDeRetrait).
     Route::get('documents-generes/{id}/fichier', [DocumentGenereController::class, 'fichier'])
-        ->middleware('signed')
+        ->middleware('signed:relative')
         ->name('documents-generes.fichier');
 
     Route::get('bibliotheque/{id}/apercu', [BibliothequeController::class, 'apercu'])
         ->whereNumber('id')
-        ->middleware('signed')
+        ->middleware('signed:relative')
         ->name('bibliotheque.apercu');
 
     // Callback DLR d'Orange (delivery report) : Orange n'authentifie pas cet

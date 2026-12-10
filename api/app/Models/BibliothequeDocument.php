@@ -2,12 +2,12 @@
 
 namespace App\Models;
 
+use App\Support\LienSigne;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Facades\URL;
 
 /** Un document de la bibliothèque numérique, visible par les écoles rattachées via {@see ecoles()}. */
 class BibliothequeDocument extends Model
@@ -68,7 +68,7 @@ class BibliothequeDocument extends Model
             return null;
         }
 
-        return URL::temporarySignedRoute('api.v1.bibliotheque.apercu', now()->addDay(), ['id' => $this->id]);
+        return LienSigne::temporaire('api.v1.bibliotheque.apercu', now()->addDay(), ['id' => $this->id]);
     }
 
     /** @param int|array<int> $schoolId */
