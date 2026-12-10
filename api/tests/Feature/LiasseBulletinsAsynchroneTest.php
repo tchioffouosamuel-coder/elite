@@ -95,6 +95,14 @@ class LiasseBulletinsAsynchroneTest extends TestCase
             ] + $parametres);
     }
 
+    private function demanderPrimaire(array $parametres = []): TestResponse
+    {
+        return $this->actingAs($this->admin, 'sanctum')
+            ->postJson("/api/v1/classes/{$this->classe->id}/bulletins-primaire/demander", [
+                'trimestre_id' => $this->trimestre->id,
+            ] + $parametres);
+    }
+
     /** La requête rend la main tout de suite : elle met en file, elle ne compose pas. */
     public function test_la_demande_met_un_travail_en_file_sans_generer(): void
     {
@@ -218,6 +226,56 @@ class LiasseBulletinsAsynchroneTest extends TestCase
             ->assertJsonPath('data.lien', null);
 
         $this->assertStringContainsString('mPDF', DocumentGenere::findOrFail($id)->erreur);
+    }
+
+    /**
+     * Le primaire a sa propre route, et donc son propre test.
+     *
+     * Elle n'en avait aucun, et appelait une méthode qui n'existait pas : la
+     * suite passait au vert pendant que l'école recevait un 500. Les deux
+     * sous-systèmes partagent le service de liasse, mais pas leur contrôleur.
+     */
+    public function test_la_demande_du_primaire_met_aussi_un_travail_en_file(): void
+    {
+        Queue::fake();
+
+        $this->demanderPrimaire()
+            ->assertOk()
+            ->assertJsonPath('data.statut', DocumentGenere::EN_ATTENTE);
+
+        Queue::assertPushed(GenererLiasseBulletins::class, 1);
+        // Le type ne remonte pas à l'écran, qui n'en a que faire ; il
+        // distingue en revanche les deux liasses en base.
+        $this->assertSame('bulletins-primaire', DocumentGenere::sole()->type);
+    }
+
+    /** Et son travail compose bien un PDF, pas seulement un identifiant. */
+    public function test_le_travail_du_primaire_produit_le_pdf(): void
+    {
+        $id = $this->demanderPrimaire()->json('data.id');
+
+        (new GenererLiasseBulletins($id, $this->classe->id, $this->trimestre->id, true))
+            ->handle(app(BulletinService::class), app(BulletinPrimaireService::class));
+
+        $document = DocumentGenere::findOrFail($id);
+        $this->assertSame(DocumentGenere::PRET, $document->statut, (string) $document->erreur);
+        $this->assertStringStartsWith('%PDF', (string) $document->contenu);
+    }
+
+    /**
+     * Les deux sous-systèmes ne se mélangent pas : demander la liasse du
+     * primaire puis celle du secondaire donne deux documents distincts.
+     */
+    public function test_les_deux_sous_systemes_ne_partagent_pas_leur_liasse(): void
+    {
+        Queue::fake();
+
+        $this->assertNotSame(
+            $this->demanderPrimaire()->json('data.id'),
+            $this->demander()->json('data.id'),
+        );
+
+        Queue::assertPushed(GenererLiasseBulletins::class, 2);
     }
 
     /** Un document d'une autre école ne se consulte pas. */

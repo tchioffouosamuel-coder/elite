@@ -59,8 +59,7 @@ class BulletinPrimaireController extends Controller
     public function demander(Request $request, int $classeId): JsonResponse
     {
         $classe = Classe::forSchool(Tenant::schoolIds())->with('school')->findOrFail($classeId);
-        $trimestre = $this->resoudreTrimestre($request, $classe->school_id);
-        abort_unless($trimestre, 422, 'Aucun trimestre actif pour cet établissement.');
+        $trimestre = $this->trimestre($request, $classe->school_id);
 
         $document = $this->liasses->demander(
             $classe,
