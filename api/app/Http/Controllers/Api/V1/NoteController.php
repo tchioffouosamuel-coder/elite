@@ -10,6 +10,7 @@ use App\Models\ClasseMatiere;
 use App\Models\Sequence;
 use App\Models\Trimestre;
 use App\Services\NoteService;
+use App\Support\ModeImportNotes;
 use App\Support\Tenant;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -97,9 +98,13 @@ class NoteController extends Controller
         // Le classeur couvre tout le trimestre : le verrou de séquence et la
         // dérogation sont appliqués colonne par colonne dans le service, qui
         // seul sait lesquelles le fichier renseigne.
+        // Trois issues devant un conflit : renoncer, remplacer, ou ne
+        // remplir que les cellules encore vides (cf. ModeImportNotes).
+        $mode = ModeImportNotes::depuisRequete($request->string('mode')->toString(), $request->boolean('confirmer_remplacement'));
+
         $result = $this->service->importerClasseurTrimestre(
             $classeMatiere, $trimestre, $request->user(), $request->file('file'),
-            $request->boolean('confirmer_remplacement'),
+            $mode,
         );
 
         // Au moins une ligne valide remplacerait une note déjà saisie et

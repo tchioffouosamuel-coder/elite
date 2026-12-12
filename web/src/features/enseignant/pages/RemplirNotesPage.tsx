@@ -232,6 +232,9 @@ export function RemplirNotesPage() {
       {sequences.length > 0 && trimestreActif && (
         <div className="flex flex-wrap items-end gap-3 rounded-xl border border-navy-100 bg-white/75 p-3 shadow-soft">
           <ImportExportBar
+            // Trois issues devant un conflit : renoncer, remplacer, ou ne
+            // remplir que les cellules encore vides.
+            autoriseCompleter
             titreImport={t('notes.import_title')}
             importUrl={`classe-matieres/${classeMatiereIdNumber}/notes/import`}
             exportUrl={`classe-matieres/${classeMatiereIdNumber}/notes/export`}

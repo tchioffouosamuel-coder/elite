@@ -16,6 +16,7 @@ use App\Models\School;
 use App\Models\Sequence;
 use App\Models\Trimestre;
 use App\Models\User;
+use App\Services\Concerns\EnregistreNotesEnLot;
 use App\Support\CataloguePermissions;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -233,6 +234,50 @@ class ImportExportNotesPrimaireTest extends TestCase
             ->assertJsonPath('errors.conflits.0.eleve_id', $eleve->id);
 
         $this->assertDatabaseHas('notes', ['eleve_id' => $eleve->id, 'classe_competence_id' => $cc->id, 'composante' => 'oral', 'valeur' => 10]);
+    }
+
+    /**
+     * Le primaire a sa propre boucle d'écriture, hors du tronc partagé
+     * ({@see EnregistreNotesEnLot}) : le mode
+     * « compléter » doit s'y comporter pareil, sans quoi l'enseignant du
+     * primaire verrait un bouton qui ne tient pas sa promesse.
+     */
+    public function test_le_mode_completer_remplit_les_volets_vides_sans_ecraser_le_reste(): void
+    {
+        $school = $this->ecole('primaire');
+        $this->annee($school);
+        $admin = $this->admin($school);
+        $classe = Classe::create(['school_id' => $school->id, 'nom' => 'CM2']);
+        $eleve = $this->eleveInscrit($school, $classe, 'ELEVE UN', '26PRIM-0001');
+        $competence = Competence::create(['school_id' => $school->id, 'label_fr' => 'Communiquer en français', 'statut' => 'actif']);
+        $cc = ClasseCompetence::create([
+            'classe_id' => $classe->id, 'competence_id' => $competence->id, 'notation' => 40, 'statut' => 'actif',
+            'repartition_volets' => ['oral' => 20, 'ecrit' => 15, 'savoir_etre' => 5],
+        ]);
+        Note::create([
+            'eleve_id' => $eleve->id, 'classe_competence_id' => $cc->id,
+            'sequence_id' => $this->sequence1->id, 'composante' => 'oral', 'valeur' => 10,
+        ]);
+
+        // L'oral contredit la note déjà saisie ; l'écrit, lui, est neuf.
+        $csv = 'matricule,nom complet,Oral S1,Ecrit S1,Savoir-etre S1,Oral S2,Ecrit S2,Savoir-etre S2
+'
+            ."{$eleve->matricule},ELEVE UN,18,12,,,,
+";
+
+        $this->actingAs($admin, 'sanctum')
+            ->post("/api/v1/classe-competences/{$cc->id}/notes-primaire/import", [
+                'trimestre_id' => $this->trimestre->id,
+                'mode' => 'completer',
+                'file' => $this->fichier($csv),
+            ], ['Accept' => 'application/json'])
+            ->assertOk()
+            ->assertJsonPath('data.ignorees', 1);
+
+        $this->assertDatabaseHas('notes', ['eleve_id' => $eleve->id, 'classe_competence_id' => $cc->id,
+            'composante' => 'oral', 'valeur' => 10]);
+        $this->assertDatabaseHas('notes', ['eleve_id' => $eleve->id, 'classe_competence_id' => $cc->id,
+            'composante' => 'ecrit', 'valeur' => 12]);
     }
 
     // -------------------------------------------------------- Maternelle (appreciation)

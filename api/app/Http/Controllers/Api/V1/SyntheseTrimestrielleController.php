@@ -8,6 +8,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Classe;
 use App\Models\Trimestre;
 use App\Services\SyntheseTrimestrielleService;
+use App\Support\ModeImportNotes;
 use App\Support\Pdf\SyntheseTrimestrielleGenerator;
 use App\Support\Tenant;
 use Illuminate\Http\JsonResponse;
@@ -55,9 +56,12 @@ class SyntheseTrimestrielleController extends Controller
         $request->validate(['file' => ['required', 'file', 'mimes:xlsx,xls', 'max:20480']]);
         [$classe, $trimestre] = $this->contexte($request, $classeId);
 
+        // Trois issues devant un conflit : renoncer, remplacer, ou ne
+        // remplir que les cellules encore vides (cf. ModeImportNotes).
+        $mode = ModeImportNotes::depuisRequete($request->string('mode')->toString(), $request->boolean('confirmer_remplacement'));
+
         $resultat = $this->service->importer(
-            $classe, $trimestre, $request->user(),
-            $request->file('file'), $request->boolean('confirmer_remplacement'),
+            $classe, $trimestre, $request->user(), $request->file('file'), $mode,
         );
 
         if ($resultat['confirmation_requise']) {

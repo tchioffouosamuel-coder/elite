@@ -109,10 +109,11 @@ class NotesEnseignantClasseurTest extends TestCase
         }
     }
 
-    private function importer(array $c, Spreadsheet $book, bool $confirmer = false)
+    private function importer(array $c, Spreadsheet $book, bool $confirmer = false, ?string $mode = null)
     {
         return $this->actingAs($c['admin'], 'sanctum')->postJson("/api/v1/personnels/{$c['prof']->id}/notes/import", [
             ...$this->params($c), 'file' => $this->fichier($book), 'confirmer_remplacement' => $confirmer,
+            ...($mode !== null ? ['mode' => $mode] : []),
         ]);
     }
 
@@ -298,6 +299,53 @@ class NotesEnseignantClasseurTest extends TestCase
         $this->assertDatabaseHas('notes', ['classe_matiere_id' => $m2->id, 'valeur' => 10]);
         $this->importer($c, $book, true)->assertOk()->assertJsonPath('data.imported', 2);
         $this->assertDatabaseHas('notes', ['classe_matiere_id' => $m2->id, 'valeur' => 18]);
+    }
+
+    /**
+     * Troisième issue devant un conflit : garder les notes déjà saisies.
+     *
+     * L'école n'avait que « tout remplacer » ou « renoncer ». Un enseignant
+     * qui renvoie sa feuille pour remplir la seconde séquence n'a aucune
+     * raison de rouvrir la première, et se trouvait forcé d'accepter un
+     * remplacement qu'il ne voulait pas pour déposer des notes neuves.
+     */
+    public function test_le_mode_completer_depose_les_notes_neuves_sans_toucher_aux_anciennes(): void
+    {
+        $c = $this->contexte('secondaire');
+        $m1 = $this->matiere($c);
+        $m2 = $this->matiere($c, 'Français');
+        Note::create(['classe_matiere_id' => $m2->id, 'eleve_id' => $c['eleve']->id,
+            'sequence_id' => $c['s1']->id, 'composante' => 'unique', 'valeur' => 10]);
+
+        $book = $this->classeur($c);
+        // Une cellule neuve sur la première feuille, une qui contredit la note
+        // déjà saisie sur la seconde.
+        $book->getSheet(0)->setCellValue('C2', 14);
+        $book->getSheet(1)->setCellValue('C2', 18);
+
+        $reponse = $this->importer($c, $book, mode: 'completer')->assertOk();
+
+        // La neuve est déposée, celle qui contredisait est laissée de côté et
+        // comptée à part : l'écran doit pouvoir le dire à l'enseignant.
+        $reponse->assertJsonPath('data.imported', 1)->assertJsonPath('data.ignorees', 1);
+        $this->assertDatabaseHas('notes', ['classe_matiere_id' => $m1->id, 'valeur' => 14]);
+        $this->assertDatabaseHas('notes', ['classe_matiere_id' => $m2->id, 'valeur' => 10]);
+        $this->assertDatabaseMissing('notes', ['classe_matiere_id' => $m2->id, 'valeur' => 18]);
+    }
+
+    /** Sans conflit, « compléter » écrit exactement ce qu'un import ordinaire écrirait. */
+    public function test_le_mode_completer_nignore_rien_quand_rien_ne_sy_oppose(): void
+    {
+        $c = $this->contexte('secondaire');
+        $m1 = $this->matiere($c);
+        $book = $this->classeur($c);
+        $book->getSheet(0)->setCellValue('C2', 14);
+
+        $this->importer($c, $book, mode: 'completer')->assertOk()
+            ->assertJsonPath('data.imported', 1)
+            ->assertJsonPath('data.ignorees', 0);
+
+        $this->assertDatabaseHas('notes', ['classe_matiere_id' => $m1->id, 'valeur' => 14]);
     }
 
     public function test_une_feuille_etrangere_est_refusee_sans_import_partiel(): void

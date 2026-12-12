@@ -10,12 +10,15 @@ use App\Models\Sequence;
 use App\Models\User;
 use App\Services\NotesEnseignantService;
 use App\Services\SyntheseTrimestrielleService;
+use App\Support\ModeImportNotes;
 use Illuminate\Support\Collection;
 
 /**
  * Écriture d'un classeur de notes relu intégralement : tant qu'une ligne
  * valide remplacerait une note déjà saisie et différente, rien n'est écrit
- * avant confirmation explicite du client.
+ * avant que le client ait tranché ({@see ModeImportNotes}).
+ * Trois issues : renoncer, remplacer, ou ne remplir que les cellules encore
+ * vides en laissant intactes celles que le fichier contredit.
  *
  * Partagé par l'import du classeur d'un enseignant
  * ({@see NotesEnseignantService}) et par celui de la synthèse
@@ -30,7 +33,7 @@ trait EnregistreNotesEnLot
      * @param  list<array{affectation: ClasseMatiere|ClasseCompetence, lignes: list<array{eleve_id:int, sequence_id:int, composante?:string, valeur?: ?float, appreciation_id?: ?int}>}>  $lots
      * @param  Collection<int, Sequence>  $sequences  séquences couvertes par le classeur, à verrouiller avant toute écriture
      * @param  list<string>  $erreurs  erreurs de lecture déjà collectées (lignes ignorées)
-     * @return array{imported: int, failed: int, errors: list<string>, confirmation_requise: bool, conflits: array}
+     * @return array{imported: int, ignorees: int, failed: int, errors: list<string>, confirmation_requise: bool, conflits: array}
      */
     /**
      * Deux valeurs de note sont-elles la même ?
@@ -48,9 +51,9 @@ trait EnregistreNotesEnLot
         return abs((float) $actuelle - (float) $nouvelle) < 0.0001;
     }
 
-    protected function enregistrerLots(array $lots, Collection $sequences, User $user, bool $confirmer, array $erreurs): array
+    protected function enregistrerLots(array $lots, Collection $sequences, User $user, ModeImportNotes $mode, array $erreurs): array
     {
-        return $this->transaction(function () use ($lots, $sequences, $user, $confirmer, $erreurs) {
+        return $this->transaction(function () use ($lots, $sequences, $user, $mode, $erreurs) {
             $schoolId = $lots[0]['affectation']->classe->school_id;
             abort_if($sequences->isEmpty(), 422, 'Aucune séquence configurée pour ce trimestre.');
 
@@ -79,7 +82,9 @@ trait EnregistreNotesEnLot
                     $actuelle = $maternelle ? $existante?->appreciation_id : $existante?->valeur;
                     $nouvelle = $maternelle ? $ligne['appreciation_id'] : $ligne['valeur'];
 
-                    if ($actuelle !== null && (float) $actuelle !== (float) $nouvelle) {
+                    $enConflit = $actuelle !== null && (float) $actuelle !== (float) $nouvelle;
+
+                    if ($enConflit) {
                         $conflits[] = [
                             'eleve_id' => $ligne['eleve_id'], 'nom_complet' => $noms->get($ligne['eleve_id']),
                             'classe' => $affectation->classe->nom,
@@ -99,12 +104,14 @@ trait EnregistreNotesEnLot
                         // modèle lui-même, pour l'enregistrer sans le relire.
                         'existante' => $existante,
                         'identique' => $existante !== null && $this->memeValeur($actuelle, $nouvelle),
+                        'conflit' => $enConflit,
                     ];
                 }
             }
 
-            $resultat = ['imported' => 0, 'failed' => count($erreurs), 'errors' => $erreurs,
-                'confirmation_requise' => $conflits !== [] && ! $confirmer, 'conflits' => $conflits];
+            $resultat = ['imported' => 0, 'ignorees' => 0, 'failed' => count($erreurs), 'errors' => $erreurs,
+                'confirmation_requise' => $conflits !== [] && $mode === ModeImportNotes::Demander,
+                'conflits' => $conflits];
 
             if ($resultat['confirmation_requise']) {
                 return $resultat;
@@ -132,6 +139,16 @@ trait EnregistreNotesEnLot
              */
             foreach ($ecritures as $ecriture) {
                 [$cle, $valeurs] = $ecriture;
+
+                // En mode « compléter », la note déjà saisie fait foi : la
+                // cellule du fichier qui la contredit est laissée de côté,
+                // comptée à part, et l'import dépose seulement ce qui manque.
+                if ($ecriture['conflit'] && $mode === ModeImportNotes::Completer) {
+                    $resultat['ignorees']++;
+
+                    continue;
+                }
+
                 $resultat['imported']++;
 
                 if ($ecriture['identique']) {

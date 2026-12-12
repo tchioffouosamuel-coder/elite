@@ -189,6 +189,9 @@ export function ResultatsTab({ classeId, ecoleType }: { classeId: number; ecoleT
           url={`/classes/${classeId}/synthese-trimestrielle/import`}
           columns={['N°', 'Matricule', 'Nom complet']}
           note={maternelle ? t('resultats.synthese_import_note_maternelle') : undefined}
+          // Trois issues devant un conflit : renoncer, remplacer, ou ne
+          // remplir que les cellules encore vides.
+          autoriseCompleter
           onClose={() => setImportOuvert(false)}
           onImported={() => {
             void queryClient.invalidateQueries({ queryKey: ['classement', classeId] })

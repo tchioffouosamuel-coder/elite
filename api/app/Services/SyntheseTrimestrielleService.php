@@ -14,6 +14,7 @@ use App\Models\Sequence;
 use App\Models\Trimestre;
 use App\Models\User;
 use App\Services\Concerns\EnregistreNotesEnLot;
+use App\Support\ModeImportNotes;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
@@ -547,7 +548,7 @@ class SyntheseTrimestrielleService extends BaseService
      *
      * @return array{imported: int, failed: int, errors: list<string>, confirmation_requise: bool, conflits: array}
      */
-    public function importer(Classe $classe, Trimestre $trimestre, User $user, UploadedFile $fichier, bool $confirmer): array
+    public function importer(Classe $classe, Trimestre $trimestre, User $user, UploadedFile $fichier, ModeImportNotes $mode): array
     {
         $donnees = $this->donnees($classe, $trimestre, deplierVolets: true);
         $secondaire = $donnees['secondaire'];
@@ -590,7 +591,7 @@ class SyntheseTrimestrielleService extends BaseService
                 'confirmation_requise' => false, 'conflits' => []];
         }
 
-        return $this->enregistrerLots($lots, $sequences, $user, $confirmer, $erreurs);
+        return $this->enregistrerLots($lots, $sequences, $user, $mode, $erreurs);
     }
 
     /**

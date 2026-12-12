@@ -10,6 +10,7 @@ use App\Models\ClasseCompetence;
 use App\Models\Sequence;
 use App\Models\Trimestre;
 use App\Services\NotePrimaireService;
+use App\Support\ModeImportNotes;
 use App\Support\Tenant;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -182,9 +183,13 @@ class NotePrimaireController extends Controller
             }
         }
 
+        // Trois issues devant un conflit : renoncer, remplacer, ou ne
+        // remplir que les cellules encore vides (cf. ModeImportNotes).
+        $mode = ModeImportNotes::depuisRequete($request->string('mode')->toString(), $request->boolean('confirmer_remplacement'));
+
         $result = $this->service->importerDepuisExcel(
             $classeCompetence, $trimestre, $request->user(), $request->file('file'),
-            $request->boolean('confirmer_remplacement'),
+            $mode,
         );
 
         if ($result['confirmation_requise']) {

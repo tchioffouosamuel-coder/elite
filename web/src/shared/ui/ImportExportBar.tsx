@@ -30,6 +30,7 @@ export function ImportExportBar({
   extraFields,
   exportParams,
   note,
+  autoriseCompleter,
 }: {
   titreImport: string
   importUrl: string
@@ -59,6 +60,8 @@ export function ImportExportBar({
   /** Mêmes valeurs que `extraFields`, mais pour les requêtes GET export/modèle. */
   exportParams?: Record<string, string | number | undefined>
   note?: ReactNode
+  /** Troisième issue devant un conflit, réservée aux imports de notes — cf. `ImportModal`. */
+  autoriseCompleter?: boolean
 }) {
   const { t } = useTranslation()
   const [importOuvert, setImportOuvert] = useState(false)
@@ -88,6 +91,7 @@ export function ImportExportBar({
           ecoleId={ecoleId}
           extraFields={extraFields}
           note={note}
+          autoriseCompleter={autoriseCompleter}
           onClose={() => setImportOuvert(false)}
           // Rafraîchit la liste en fond, sans fermer la fenêtre : celle-ci
           // affiche le résultat (« X importées, Y échouées ») juste après —

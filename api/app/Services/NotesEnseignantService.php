@@ -10,6 +10,7 @@ use App\Models\Personnel;
 use App\Models\Trimestre;
 use App\Models\User;
 use App\Services\Concerns\EnregistreNotesEnLot;
+use App\Support\ModeImportNotes;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
@@ -123,7 +124,7 @@ class NotesEnseignantService extends BaseService
         throw ValidationException::withMessages(['file' => [$message]]);
     }
 
-    public function importer(Collection $affectations, Trimestre $periode, User $user, UploadedFile $file, bool $confirmer): array
+    public function importer(Collection $affectations, Trimestre $periode, User $user, UploadedFile $file, ModeImportNotes $mode): array
     {
         try {
             $classeur = IOFactory::load($file->getRealPath());
@@ -168,7 +169,7 @@ class NotesEnseignantService extends BaseService
 
         $sequences = $periode->sequencesRetenues();
 
-        return $this->enregistrerLots($lots, $sequences, $user, $confirmer, $erreurs);
+        return $this->enregistrerLots($lots, $sequences, $user, $mode, $erreurs);
     }
 
     /**

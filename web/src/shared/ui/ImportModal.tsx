@@ -7,12 +7,20 @@ import { Button } from '@/shared/ui/Button'
 import { Select } from '@/shared/ui/Field'
 import type { ApiError } from '@/shared/types/api'
 
+/**
+ * Ce que l'import doit faire des valeurs déjà saisies que le fichier
+ * contredit. Miroir de `App\Support\ModeImportNotes` côté serveur.
+ */
+type ModeConflit = 'remplacer' | 'completer'
+
 interface ImportResult {
   imported: number
   failed: number
   /** Renseignés uniquement par les imports qui savent réactualiser des lignes existantes. */
   updated?: number
   ignored?: number
+  /** Cellules laissées de côté par le mode « garder les notes déjà saisies ». */
+  ignorees?: number
   /** Accès de connexion ouverts par l'import (personnel). */
   comptes_ouverts?: number
   /** Affectations classe ↔ matière rattachées au passage (import des matières). */
@@ -214,6 +222,7 @@ export function ImportModal({
   onImported,
   onChoixChange,
   note,
+  autoriseCompleter,
 }: {
   title: string
   url: string
@@ -241,6 +250,16 @@ export function ImportModal({
   onChoixChange?: (valeur: string) => void
   /** Précision affichée sous le choix — ex. l'établissement que le fichier va effectivement viser. */
   note?: ReactNode
+  /**
+   * Ouvre la troisième issue devant un conflit : ne remplir que les cellules
+   * encore vides, en laissant intactes celles que le fichier contredit.
+   *
+   * Posée par les seuls écrans dont le serveur connaît `mode=completer` (les
+   * imports de notes). Ailleurs, le bouton resterait sans effet : la requête
+   * repartirait sans `confirmer_remplacement` et se ferait refuser une
+   * seconde fois, ce qui se lirait comme une panne.
+   */
+  autoriseCompleter?: boolean
 }) {
   const { t } = useTranslation()
   const [file, setFile] = useState<File | null>(null)
@@ -326,15 +345,20 @@ export function ImportModal({
   // qui importe un fichier de secondaire l'enverrait corriger le mauvais.
   const colonnesAttendues = choix?.options.find((o) => o.valeur === choisi)?.colonnes ?? columns
   /**
-   * `forcerRemplacement` n'est posé que sur le renvoi déclenché depuis le
-   * panneau de conflits (voir plus bas) : jamais sur le premier essai, pour
-   * que le serveur ait toujours l'occasion de signaler un conflit avant qu'on
-   * ne l'écrase.
+   * Le mode n'est posé que sur le renvoi déclenché depuis le panneau de
+   * conflits (voir plus bas) : jamais sur le premier essai, pour que le
+   * serveur ait toujours l'occasion de signaler un conflit avant qu'on ne
+   * l'écrase.
+   *
+   * `confirmer_remplacement` accompagne encore « remplacer » : les autres
+   * imports partageant ce modal (absences, par exemple) ne connaissent que
+   * ce drapeau-là, et ignorent `mode` sans broncher.
    */
-  const construireChamps = (forcerRemplacement = false): Record<string, string | number> => ({
+  const construireChamps = (mode?: ModeConflit): Record<string, string | number> => ({
     ...extraFields,
     ...(anneeChoisie ? { annee_scolaire_id: anneeChoisie } : {}),
-    ...(forcerRemplacement ? { confirmer_remplacement: 1 } : {}),
+    ...(mode ? { mode } : {}),
+    ...(mode === 'remplacer' ? { confirmer_remplacement: 1 } : {}),
   })
   // Ne cible qu'une requête à la fois — jamais le contexte global de l'appli
   // (cf. `ImportEcole` ci-dessus) : c'est ce qui permet à un super admin en
@@ -372,7 +396,7 @@ export function ImportModal({
       )
       const r = lot.data
 
-      for (const cle of ['imported', 'failed', 'updated', 'ignored', 'dettes', 'dettes_montant', 'dettes_ignorees', 'affectations', 'comptes_ouverts', 'paiements'] as const) {
+      for (const cle of ['imported', 'failed', 'updated', 'ignored', 'ignorees', 'dettes', 'dettes_montant', 'dettes_ignorees', 'affectations', 'comptes_ouverts', 'paiements'] as const) {
         if (r[cle] !== undefined) agrege[cle] = (agrege[cle] ?? 0) + r[cle]!
       }
       for (const cle of cartes) {
@@ -393,7 +417,7 @@ export function ImportModal({
     setResult(agrege)
   }
 
-  const handleSubmit = async (forcerRemplacement = false) => {
+  const handleSubmit = async (mode?: ModeConflit) => {
     if (!file) return
     setSubmitting(true)
     setError(null)
@@ -401,7 +425,7 @@ export function ImportModal({
     setResult(null)
     setErreurSelectionnee(null)
     setConflitInfo(null)
-    const champsSupplementaires = construireChamps(forcerRemplacement)
+    const champsSupplementaires = construireChamps(mode)
     const token = progressUrl && !decoupe ? crypto.randomUUID() : null
     setProgressToken(token)
     setProgress(progressUrl || decoupe ? { processed: 0, total: 0, current_name: null } : null)
@@ -561,11 +585,19 @@ export function ImportModal({
                 </tbody>
               </table>
             </div>
-            <div className="flex justify-end gap-2">
+            <div className="flex flex-wrap justify-end gap-2">
               <Button type="button" variant="secondary" onClick={() => setConflitInfo(null)}>
                 {t('common.cancel')}
               </Button>
-              <Button type="button" onClick={() => void handleSubmit(true)}>
+              {/* La voie du milieu : déposer ce qui manque sans rouvrir ce qui
+                  est déjà saisi. Sans elle, un enseignant venu remplir la
+                  seconde séquence devait accepter de réécrire la première. */}
+              {autoriseCompleter && (
+                <Button type="button" variant="secondary" onClick={() => void handleSubmit('completer')}>
+                  {t('import.garder_existantes')}
+                </Button>
+              )}
+              <Button type="button" onClick={() => void handleSubmit('remplacer')}>
                 {t('import.confirmer_remplacement')}
               </Button>
             </div>
@@ -576,8 +608,9 @@ export function ImportModal({
             <p className={result.failed > 0 || erreursImport.length > 0 ? 'text-red-600' : result.imported > 0 || (result.updated ?? 0) > 0 ? 'text-green-600' : 'text-amber-600'}>
               {t('import.result', { imported: result.imported, failed: result.failed })}
               {result.updated ? ` ${t('import.updated', { count: result.updated })}` : ''}
+              {result.ignorees ? ` ${t('import.ignorees', { count: result.ignorees })}` : ''}
             </p>
-            {result.imported === 0 && !result.updated && !result.failed && erreursImport.length === 0 && (
+            {result.imported === 0 && !result.updated && !result.ignorees && !result.failed && erreursImport.length === 0 && (
               <p role="alert" className="text-amber-600">
                 Aucune ligne n'a été importée. Vérifiez que la première ligne du fichier contient les en-têtes attendus et que les lignes suivantes contiennent les données.
               </p>

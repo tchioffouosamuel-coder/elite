@@ -15,6 +15,7 @@ use App\Models\Trimestre;
 use App\Models\User;
 use App\Services\Concerns\DetecteConflitsRemplacement;
 use App\Services\Concerns\EnregistreNotesEnLot;
+use App\Support\ModeImportNotes;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Maatwebsite\Excel\Facades\Excel;
@@ -93,14 +94,14 @@ class NoteService extends BaseService
      * tout le trimestre d'office ferait refuser le classeur entier pour une
      * colonne qu'on ne touchait même pas.
      *
-     * @return array{imported: int, failed: int, errors: list<string>, confirmation_requise: bool, conflits: array}
+     * @return array{imported: int, ignorees: int, failed: int, errors: list<string>, confirmation_requise: bool, conflits: array}
      */
     public function importerClasseurTrimestre(
         ClasseMatiere $classeMatiere,
         Trimestre $trimestre,
         User $user,
         UploadedFile $file,
-        bool $confirmerRemplacement = false,
+        ModeImportNotes $mode = ModeImportNotes::Demander,
     ): array {
         $sequences = $trimestre->sequencesRetenues()->values();
         abort_if($sequences->isEmpty(), 422, 'Aucune séquence configurée pour ce trimestre.');
@@ -145,7 +146,7 @@ class NoteService extends BaseService
             : $sequences->whereIn('id', $renseignees)->values();
 
         if ($aVerrouiller->isEmpty()) {
-            return ['imported' => 0, 'failed' => count($erreurs), 'errors' => $erreurs,
+            return ['imported' => 0, 'ignorees' => 0, 'failed' => count($erreurs), 'errors' => $erreurs,
                 'confirmation_requise' => false, 'conflits' => []];
         }
 
@@ -153,7 +154,7 @@ class NoteService extends BaseService
             [['affectation' => $classeMatiere, 'lignes' => $lignes]],
             $aVerrouiller,
             $user,
-            $confirmerRemplacement,
+            $mode,
             $erreurs,
         );
 

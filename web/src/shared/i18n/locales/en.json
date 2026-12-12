@@ -1396,7 +1396,9 @@
     "conflit_ligne": "Row",
     "conflit_valeur_actuelle": "Current value",
     "conflit_valeur_fichier": "File value",
-    "confirmer_remplacement": "Replace anyway"
+    "confirmer_remplacement": "Replace anyway",
+    "garder_existantes": "Keep the marks already entered",
+    "ignorees": "{{count}} mark(s) already entered were left unchanged."
   },
   "niveaux": {
     "title": "Teaching levels",

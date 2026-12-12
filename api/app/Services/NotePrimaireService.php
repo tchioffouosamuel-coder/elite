@@ -14,6 +14,7 @@ use App\Models\Sequence;
 use App\Models\Trimestre;
 use App\Models\User;
 use App\Services\Concerns\DetecteConflitsRemplacement;
+use App\Support\ModeImportNotes;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Str;
@@ -194,13 +195,13 @@ class NotePrimaireService extends BaseService
      *
      * @return array{imported: int, failed: int, errors: list<string>, confirmation_requise: bool, conflits: array}
      */
-    public function importerDepuisExcel(ClasseCompetence $classeCompetence, Trimestre $trimestre, ?User $user, UploadedFile $file, bool $confirmerRemplacement = false): array
+    public function importerDepuisExcel(ClasseCompetence $classeCompetence, Trimestre $trimestre, ?User $user, UploadedFile $file, ModeImportNotes $mode = ModeImportNotes::Demander): array
     {
         $sequences = $trimestre->sequencesRetenues()->values();
         $maternelle = $this->parAppreciation($classeCompetence);
         $import = $this->preparerImport($classeCompetence, $trimestre);
 
-        return $this->transaction(function () use ($import, $file, $user, $classeCompetence, $sequences, $confirmerRemplacement, $maternelle) {
+        return $this->transaction(function () use ($import, $file, $user, $classeCompetence, $sequences, $mode, $maternelle) {
             if ($user) {
                 foreach ($sequences as $sequence) {
                     Sequence::with('trimestre.anneeScolaire')->lockForUpdate()->findOrFail($sequence->id)
@@ -215,13 +216,20 @@ class NotePrimaireService extends BaseService
                 ->get()->keyBy(fn (Note $n) => "{$n->eleve_id}:{$n->sequence_id}:{$n->composante}");
             $noms = Eleve::whereIn('id', collect($import->lignes)->pluck('eleve_id')->unique())->pluck('nom_complet', 'id');
 
+            // Un seul prédicat, partagé par la détection et par l'écriture :
+            // le mode « compléter » doit laisser de côté exactement les
+            // cellules que la fenêtre de conflits a montrées, sans quoi
+            // l'enseignant verrait une liste et un décompte qui divergent.
+            $cle = fn (array $l) => "{$l['eleve_id']}:{$l['sequence_id']}:{$l['composante']}";
+            $conflitAvec = fn (array $l, Note $existante) => $maternelle
+                ? ($existante->appreciation_id !== null && $existante->appreciation_id !== ($l['appreciation_id'] ?? null))
+                : ($existante->valeur !== null && (float) $existante->valeur !== ($l['valeur'] ?? null));
+
             $conflits = $this->detecterConflits(
                 $import->lignes,
                 $existantes,
-                fn (array $l) => "{$l['eleve_id']}:{$l['sequence_id']}:{$l['composante']}",
-                fn (array $l, Note $existante) => $maternelle
-                    ? ($existante->appreciation_id !== null && $existante->appreciation_id !== ($l['appreciation_id'] ?? null))
-                    : ($existante->valeur !== null && (float) $existante->valeur !== ($l['valeur'] ?? null)),
+                $cle,
+                $conflitAvec,
                 fn (array $l, Note $existante) => [
                     'eleve_id' => $l['eleve_id'],
                     'nom_complet' => $noms->get($l['eleve_id']),
@@ -230,17 +238,28 @@ class NotePrimaireService extends BaseService
                 ],
             );
 
-            if ($conflits !== [] && ! $confirmerRemplacement) {
+            if ($conflits !== [] && $mode === ModeImportNotes::Demander) {
                 return [
-                    'imported' => 0, 'failed' => count($import->erreurs), 'errors' => $import->erreurs,
-                    'confirmation_requise' => true, 'conflits' => $conflits,
+                    'imported' => 0, 'ignorees' => 0, 'failed' => count($import->erreurs),
+                    'errors' => $import->erreurs, 'confirmation_requise' => true, 'conflits' => $conflits,
                 ];
             }
 
             $personnelId = $user?->personnel?->id;
             $imported = 0;
+            $ignorees = 0;
 
             foreach ($import->lignes as $ligne) {
+                // En mode « compléter », la note déjà saisie fait foi : seules
+                // les cellules encore vides sont remplies.
+                $existante = $existantes->get($cle($ligne));
+
+                if ($mode === ModeImportNotes::Completer && $existante !== null && $conflitAvec($ligne, $existante)) {
+                    $ignorees++;
+
+                    continue;
+                }
+
                 $attributs = $maternelle
                     ? ['appreciation_id' => $ligne['appreciation_id'], 'valeur' => null, 'saisi_par' => $personnelId]
                     : ['valeur' => $ligne['valeur'], 'saisi_par' => $personnelId];
@@ -252,7 +271,8 @@ class NotePrimaireService extends BaseService
                 $imported++;
             }
 
-            return ['imported' => $imported, 'failed' => count($import->erreurs), 'errors' => $import->erreurs, 'confirmation_requise' => false, 'conflits' => []];
+            return ['imported' => $imported, 'ignorees' => $ignorees, 'failed' => count($import->erreurs),
+                'errors' => $import->erreurs, 'confirmation_requise' => false, 'conflits' => []];
         });
     }
 

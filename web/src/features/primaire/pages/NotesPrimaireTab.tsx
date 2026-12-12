@@ -340,6 +340,9 @@ export function NotesPrimaireDetail({ classeId, classeMatiereId, matiere }: Note
 
         {grille && trimestreId && (
           <ImportExportBar
+            // Trois issues devant un conflit : renoncer, remplacer, ou ne
+            // remplir que les cellules encore vides.
+            autoriseCompleter
             titreImport={t('notes.import_title')}
             importUrl={`classe-competences/${classeMatiereId}/notes-primaire/import`}
             exportUrl={`classe-competences/${classeMatiereId}/notes-primaire/export`}

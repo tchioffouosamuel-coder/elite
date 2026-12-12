@@ -1439,7 +1439,9 @@
     "conflit_ligne": "Ligne",
     "conflit_valeur_actuelle": "Valeur actuelle",
     "conflit_valeur_fichier": "Valeur du fichier",
-    "confirmer_remplacement": "Remplacer quand même"
+    "confirmer_remplacement": "Remplacer quand même",
+    "garder_existantes": "Garder les notes déjà saisies",
+    "ignorees": "{{count}} note(s) déjà saisie(s) laissée(s) inchangée(s)."
   },
   "progression": {
     "title": "Progression pédagogique",

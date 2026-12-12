@@ -7,6 +7,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Personnel;
 use App\Models\Trimestre;
 use App\Services\NotesEnseignantService;
+use App\Support\ModeImportNotes;
 use App\Support\Tenant;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -42,8 +43,12 @@ class NotesEnseignantController extends Controller
     {
         $request->validate(['file' => ['required', 'file', 'mimes:xlsx,xls', 'max:20480']]);
         [$personnel, $affectations, $periode] = $this->contexte($request, $personnelId);
+        // Trois issues devant un conflit : renoncer, remplacer, ou ne
+        // remplir que les cellules encore vides (cf. ModeImportNotes).
+        $mode = ModeImportNotes::depuisRequete($request->string('mode')->toString(), $request->boolean('confirmer_remplacement'));
+
         $resultat = $this->service->importer($affectations, $periode, $request->user(),
-            $request->file('file'), $request->boolean('confirmer_remplacement'));
+            $request->file('file'), $mode);
         if ($resultat['confirmation_requise']) {
             return ApiResponse::error('Des notes existent déjà. Confirmez leur remplacement pour importer le classeur.',
                 409, ['conflits' => $resultat['conflits'], 'failed' => $resultat['failed'], 'errors' => $resultat['errors']]);

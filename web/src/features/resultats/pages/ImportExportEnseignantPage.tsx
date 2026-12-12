@@ -124,6 +124,9 @@ export function ImportExportEnseignantPage() {
               {parametres ? (
                 <div className="flex flex-wrap items-center gap-2">
                   <ImportExportBar
+                    // Trois issues devant un conflit : renoncer, remplacer, ou ne
+                    // remplir que les cellules encore vides.
+                    autoriseCompleter
                     key={`${personnelId}-${trimestre?.id}`}
                     titreImport={t('import_export_enseignant.title')}
                     importUrl={`personnels/${personnelId}/notes/import`}
