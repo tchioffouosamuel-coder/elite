@@ -176,4 +176,36 @@ class BulletinLangueTest extends TestCase
 
         $this->assertStringNotContainsString('class="note-basse"', $html);
     }
+
+    /**
+     * L'école a demandé que le bulletin porte le matricule national plutôt
+     * que le matricule interne — c'est lui qui suit l'élève aux examens
+     * officiels.
+     */
+    public function test_le_bulletin_porte_le_matricule_national_quand_il_existe(): void
+    {
+        $c = $this->contexte();
+        $c['eleve']->update(['matricule_national' => '260204029']);
+        $html = $this->bulletinHtml($c['classe']->fresh(['school']), $c['trimestre'], $c['eleve']->id);
+
+        $this->assertStringContainsString('260204029', $html);
+        $this->assertStringContainsString('Matricule national', $html);
+        // Le matricule interne cède la place : deux identifiants sur la même
+        // ligne de cartouche se liraient comme une erreur de saisie.
+        $this->assertStringNotContainsString($c['eleve']->matricule, $html);
+    }
+
+    /**
+     * Soixante-dix élèves d'Elites-tech n'ont pas encore de numéro national.
+     * Le bulletin retombe alors sur le matricule interne, et le dit : un
+     * bulletin sans aucun identifiant serait pire que l'ancien.
+     */
+    public function test_sans_matricule_national_le_bulletin_garde_le_matricule_interne(): void
+    {
+        $c = $this->contexte();
+        $html = $this->bulletinHtml($c['classe']->fresh(['school']), $c['trimestre'], $c['eleve']->id);
+
+        $this->assertStringContainsString($c['eleve']->matricule, $html);
+        $this->assertStringNotContainsString('Matricule national', $html);
+    }
 }

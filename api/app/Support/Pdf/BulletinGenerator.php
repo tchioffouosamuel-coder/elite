@@ -209,7 +209,7 @@ class BulletinGenerator
             .$this->champ('À', 'At', $eleve->lieu_naissance, 30)
             .$this->champ('Classe', 'Class', $classe->nom, 38)
             .'</tr><tr>'
-            .$this->champ('Matricule', 'ID', $eleve->matricule, 30)
+            .$this->matriculeAffiche($eleve)
             .$this->champ('Sexe', 'Gender', $eleve->sexe, 18)
             .$this->champ('Effectif', 'Enrolment',
                 'M: '.$effectif['garcons'].'  F: '.$effectif['filles'].'  T: '.$effectif['total'], 52)
@@ -224,6 +224,29 @@ class BulletinGenerator
             .$this->champ('Surveillant gén.', 'Discipline master', $classe->surveillantGeneral?->nom_complet, 39)
             .'</tr></table>'
             .'</td></tr></table></div>';
+    }
+
+    /**
+     * L'identifiant porté au bulletin : le matricule national, demandé par
+     * l'école, et le matricule interne à défaut.
+     *
+     * Le libellé suit ce qui est réellement affiché plutôt que de rester
+     * figé : annoncer « Matricule national » au-dessus d'un numéro interne
+     * tromperait le lecteur sur un document officiel. Sur les 378 élèves
+     * d'Elites-tech, 70 n'ont pas encore de numéro national — un bulletin
+     * sans aucun identifiant serait pire que l'ancien.
+     *
+     * Le primaire et la maternelle gardent leur matricule interne : aucun de
+     * leurs 918 élèves ne porte de numéro national, le repli y vaudrait pour
+     * tout le monde.
+     */
+    private function matriculeAffiche(Eleve $eleve): string
+    {
+        $national = trim((string) $eleve->matricule_national);
+
+        return $national !== ''
+            ? $this->champ('Matricule national', 'National ID', $national, 30)
+            : $this->champ('Matricule', 'ID', $eleve->matricule, 30);
     }
 
     /**
