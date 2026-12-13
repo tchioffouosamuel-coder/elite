@@ -10,6 +10,7 @@ use App\Support\LangueDocument;
 use App\Support\LibelleTrimestre;
 use App\Support\Pdf\Concerns\RenduDocument;
 use App\Support\SignatureBulletin;
+use App\Support\TitreSignataire;
 use Endroid\QrCode\Builder\Builder;
 use Mpdf\HTMLParserMode;
 use Mpdf\Mpdf;
@@ -27,6 +28,13 @@ use Mpdf\Output\Destination;
 class BulletinGenerator
 {
     use RenduDocument;
+
+    /**
+     * Le barème du secondaire, dans l'ordre décroissant
+     * ({@see \App\Services\MoyenneService::lettreCote()}). Il n'y a ni E ni
+     * F : l'échelle s'arrête à D, et c'est elle qui fait foi sur le bulletin.
+     */
+    private const COTES = ['A+', 'A', 'B+', 'B', 'C+', 'C', 'D'];
 
     public function build(array $donnees): string
     {
@@ -110,6 +118,8 @@ class BulletinGenerator
                 .$this->tableauNotes($bulletin, $donnees)
                 .$this->tableauSynthese($bulletin, $donnees)
                 .$this->tableauRappel($bulletin, $donnees['school'])
+                .$this->blocCommentaires()
+                .$this->signatures($donnees)
                 .$this->qrAuthenticite($bulletin['eleve'], $donnees['trimestre']);
         }
 
@@ -143,6 +153,14 @@ class BulletinGenerator
             // lisibilité, sans toucher au réglage partagé.
             .'.grille-sec td,.grille-sec th{font-size:2.8mm;line-height:1.3;padding:0.5mm 1px;}'
             .'.grille-sec .mini{font-size:2.5mm;line-height:1.25;}'
+            // Commentaires et signatures, repris du livret de maternelle que
+            // l'école a montré en exemple : on encadre, et on laisse de quoi
+            // écrire à la main.
+            .'.bloc-sec{border:0.35mm solid '.MaquetteBulletin::CADRE.';border-radius:2.5mm;padding:1.5mm 2mm;margin-top:1.5mm;}'
+            .'.titre-sec{color:'.MaquetteBulletin::CADRE.';font-weight:bold;font-size:2.8mm;margin-bottom:1mm;}'
+            .'.remplir-sec{border-bottom:0.25mm solid #9fb4ce;height:4.5mm;margin-bottom:1.5mm;}'
+            .'.signature-sec{border:none;border-bottom:0.3mm solid #8d9a9c;height:7mm;}'
+            .'.tel-sec{font-size:2.2mm;color:'.MaquetteBulletin::SECOND.';}'
             .'</style>';
     }
 
@@ -301,12 +319,33 @@ class BulletinGenerator
                     .'<td><b>'.$this->e($ligne['cote']).'</b></td>'
                     .'<td>'.$this->nombre($ligne['min']).'</td>'
                     .'<td>'.$this->nombre($ligne['max']).'</td>'
-                    .'<td>'.$this->e((string) ($ligne['rang'] ?? '—')).'</td>'
+                    .'<td>'.$this->rangOrdinal($ligne['rang'] ?? null).'</td>'
                     .'<td class="left mini">'.$this->e($ligne['observation'] ?? '').$this->appreciationsSequence($ligne).'</td></tr>';
             }
         }
 
         return '<table class="grille-maq grille-sec">'.$entete.$corps.'</table>';
+    }
+
+    /**
+     * Un rang s'écrit à l'ordinal — « 1er », « 2è », « 1st », « 2nd » — et
+     * non en nombre nu : demande de l'école, qui lisait « 4 » là où son
+     * bulletin officiel porte « 4è ».
+     *
+     * Dans la seule langue d'instruction de la classe, à la différence du
+     * primaire qui les double. Les colonnes de rang du secondaire font
+     * quelques millimètres : « 12e / 12th » y passerait à la ligne, et un
+     * rang est une valeur, pas un libellé de gabarit (cf. `valeur()`).
+     */
+    private function rangOrdinal(?int $rang): string
+    {
+        if ($rang === null) {
+            return '—';
+        }
+
+        $ordinal = MaquetteBulletin::ordinalRang($rang);
+
+        return $this->e($this->valeur($ordinal['fr'], $ordinal['en']));
     }
 
     /**
@@ -375,7 +414,7 @@ class BulletinGenerator
             // n'ajouterait qu'une barre oblique.
             .'Total coef : <b>'.$this->nombre($bulletin['total_coef'], 1).'</b><br>'
             .$this->bi('Moyenne', 'Av').' : <b>'.$this->nombre($bulletin['moyenne_generale']).'</b><br>'
-            .$this->bi('Rang', 'Rank').' : <b>'.$this->e((string) ($bulletin['rang'] ?? '—')).'</b><br>'
+            .$this->bi('Rang', 'Rank').' : <b>'.$this->rangOrdinal($bulletin['rang'] ?? null).'</b><br>'
             .$this->bi('Cote', 'Grade').' : <b>'.$this->e($bulletin['cote']).'</b></td>'
             .'<td class="left mini">'
             .$this->bi('Absences NJ', 'Unjustified').' : <b>'.$this->nombre($bulletin['heures_non_justifiees'], 1).' h</b><br>'
@@ -392,7 +431,47 @@ class BulletinGenerator
             .$this->bi('Premier', 'First').' : <b>'.$this->nombre($stats['premier']).'</b><br>'
             .$this->bi('Dernier', 'Last').' : <b>'.$this->nombre($stats['dernier']).'</b><br>'
             .$this->bi('MGC', 'Class av').' : <b>'.$this->nombre($stats['moyenne_classe']).'</b></td>'
-            .'</tr></table>';
+            .'</tr></table>'
+            .$this->repartitionCotes($bulletin);
+    }
+
+    /**
+     * Combien de matières dans chaque cote, pour cet élève.
+     *
+     * Demande de l'école. Un parent lit « 3 en A, 5 en B+, 1 en D » d'un coup
+     * d'œil, là où il lui fallait relire les quinze lignes de la grille pour
+     * s'en faire une idée.
+     *
+     * Les colonnes sont celles du barème en vigueur ({@see MoyenneService::lettreCote()}),
+     * et toutes y figurent, même à zéro : une cote absente du tableau se
+     * lirait comme une cote qui n'existe pas, alors qu'elle veut dire
+     * « aucune matière ici ».
+     */
+    private function repartitionCotes(array $bulletin): string
+    {
+        $comptes = array_fill_keys(self::COTES, 0);
+
+        foreach ($bulletin['groupes'] as $lignes) {
+            foreach ($lignes as $ligne) {
+                $cote = (string) ($ligne['cote'] ?? '');
+
+                if (array_key_exists($cote, $comptes)) {
+                    $comptes[$cote]++;
+                }
+            }
+        }
+
+        $entete = '<th class="left" style="width:22%;">'.$this->biCompact('Cotes', 'Grades', MaquetteBulletin::CADRE).'</th>';
+        $corps = '<th class="left">'.$this->bi('Matières', 'Subjects', MaquetteBulletin::SECOND).'</th>';
+
+        foreach ($comptes as $cote => $nombre) {
+            $entete .= '<th>'.$this->e($cote).'</th>';
+            // Une cote qu'aucune matière n'atteint reste lisible sans peser :
+            // le zéro est grisé plutôt que supprimé.
+            $corps .= '<td'.($nombre === 0 ? ' style="color:#9aa0a6;"' : '').'><b>'.$nombre.'</b></td>';
+        }
+
+        return '<table class="grille-maq grille-sec"><tr>'.$entete.'</tr><tr>'.$corps.'</tr></table>';
     }
 
     /**
@@ -408,13 +487,7 @@ class BulletinGenerator
         foreach ($trimestres as $trimestre) {
             $entete .= '<th colspan="2">'.$this->e($this->valeur(LibelleTrimestre::fr($trimestre), LibelleTrimestre::en($trimestre))).'</th>';
         }
-        // Le parent signe avant que le titulaire ne vise, comme sur le bulletin
-        // papier : la case précède donc « Prof. principal » plutôt que de la suivre.
-        $entete .= '<th rowspan="'.($nbLignes + 3).'" style="width:13%;">'
-            .$this->biEmpile('Signature parent', "Parent's signature").'</th>'
-            .'<th rowspan="'.($nbLignes + 3).'" style="width:13%;">'.$this->biEmpile('Prof. principal', 'Class master').'</th>'
-            .'<th rowspan="'.($nbLignes + 3).'" style="width:13%;">'.$this->biEmpile("Visa chef d'établ.", "Principal's visa")
-            .$this->visa($school).'</th></tr><tr>';
+        $entete .= '</tr><tr>';
         foreach ($trimestres as $unused) {
             $entete .= '<th>'.$this->biCompact('Moy', 'Av').'</th><th>'.$this->biCompact('Rang', 'Pos').'</th>';
         }
@@ -429,7 +502,7 @@ class BulletinGenerator
             foreach ($trimestres as $trimestre) {
                 $sequence = $trimestre['sequences'][$i] ?? null;
                 $corps .= '<td>'.$this->nombre($sequence['moyenne'] ?? null).'</td>'
-                    .'<td>'.$this->e((string) ($sequence['rang'] ?? '—')).'</td>';
+                    .'<td>'.$this->rangOrdinal($sequence['rang'] ?? null).'</td>';
             }
             $corps .= '</tr>';
         }
@@ -437,7 +510,7 @@ class BulletinGenerator
         $corps .= '<tr><th>'.$this->bi('Trim.', 'Term', MaquetteBulletin::CADRE).'</th>';
         foreach ($trimestres as $trimestre) {
             $corps .= '<th>'.$this->nombre($trimestre['trimestre']['moyenne']).'</th>'
-                .'<th>'.$this->e((string) ($trimestre['trimestre']['rang'] ?? '—')).'</th>';
+                .'<th>'.$this->rangOrdinal($trimestre['trimestre']['rang'] ?? null).'</th>';
         }
         $corps .= '</tr>';
 
@@ -460,6 +533,79 @@ class BulletinGenerator
         return $this->e($sigles[0]).' (<b>CTBA</b>) — '.$this->e($sigles[1]).' (<b>CBA</b>) — '
             .$this->e($sigles[2]).' (<b>CA</b>) — '.$this->e($sigles[3]).' (<b>CMA</b>) — '
             .$this->e($sigles[4]).' (<b>CNA</b>)';
+    }
+
+    /**
+     * Encadré de commentaires, laissé vierge pour être rempli à la main.
+     *
+     * Repris du livret de maternelle, que l'école a montré en exemple : son
+     * bulletin du secondaire n'offrait nulle part où écrire une remarque
+     * générale, alors que le conseil de classe en formule une.
+     */
+    private function blocCommentaires(): string
+    {
+        return '<div class="bloc-sec">'
+            .'<div class="titre-sec">'.$this->bi('Commentaires', 'General observations', MaquetteBulletin::SECOND).'</div>'
+            .'<div class="remplir-sec">&nbsp;</div><div class="remplir-sec">&nbsp;</div></div>';
+    }
+
+    /**
+     * Les trois signataires, chacun avec son téléphone quand il est saisi.
+     *
+     * Ils tenaient dans trois colonnes du tableau de rappel, serrées contre
+     * les moyennes. L'école a montré le livret de maternelle en exemple : une
+     * ligne à part, de vraies lignes à signer, et le numéro sous le titre
+     * pour qu'un parent sache qui appeler.
+     *
+     * Le cachet scanné, s'il existe, prend la place de la ligne du chef
+     * d'établissement — l'y laisser en plus ferait signer deux fois.
+     */
+    private function signatures(array $donnees): string
+    {
+        $school = $donnees['school'];
+        $classe = $donnees['classe'];
+        $visa = (new VisaComposeService)->chemin($school);
+        $directeur = $this->langues(
+            TitreSignataire::fr($school),
+            TitreSignataire::en($school, false),
+        );
+
+        // Le parent signe avant que le titulaire ne vise, comme sur le
+        // bulletin papier.
+        $colonnes = [
+            [$this->biEmpile('Signature parent', "Parent's signature", MaquetteBulletin::SECOND), null, null],
+            [$this->biEmpile('Prof. principal', 'Class master', MaquetteBulletin::SECOND),
+                $classe->professeurPrincipal?->telephone, null],
+            [
+                '<span style="color:'.MaquetteBulletin::CADRE.';">'.$this->e($directeur[0]).'</span>'
+                    .'<br><span style="color:'.MaquetteBulletin::SECOND.';">'.$this->e($directeur[1]).'</span>',
+                $school->phone,
+                $visa,
+            ],
+        ];
+
+        $titres = '';
+        $lignes = '';
+
+        foreach ($colonnes as $rang => [$titre, $telephone, $cachet]) {
+            if ($rang > 0) {
+                $titres .= '<td style="border:none;width:4%;"></td>';
+                $lignes .= '<td style="border:none;width:4%;"></td>';
+            }
+
+            $titres .= '<td style="border:none;width:30%;font-weight:bold;">'.$titre
+                .($telephone
+                    ? '<br><span class="tel-sec">'.$this->bi('Tél', 'Tel', MaquetteBulletin::SECOND)
+                        .' : '.$this->e($telephone).'</span>'
+                    : '')
+                .'</td>';
+
+            $lignes .= $cachet !== null
+                ? '<td style="border:none;"><img src="'.$this->e($cachet).'" style="height:16mm;"></td>'
+                : '<td class="signature-sec">&nbsp;</td>';
+        }
+
+        return '<table style="margin-top:2mm;font-size:2.5mm;"><tr>'.$titres.'</tr><tr>'.$lignes.'</tr></table>';
     }
 
     /**

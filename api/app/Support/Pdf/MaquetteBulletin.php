@@ -95,12 +95,16 @@ class MaquetteBulletin
     }
 
     /**
-     * Ordinal d'un rang dans les deux langues : 1er/1st, 2e/2nd, 3e/3rd.
+     * Ordinal d'un rang dans les deux langues : 1er/1st, 2è/2nd, 3è/3rd.
      *
      * Sert au rang de l'élève comme au numéro du trimestre dans le titre. Les
      * exceptions anglaises de 11 à 13 (eleventh, et non « 11st ») valent pour
      * un rang de classe, jamais pour un trimestre — elles sont traitées ici
      * une fois plutôt que dans chaque appelant.
+     *
+     * « 2è » et non « 2e » : c'est la forme que l'école a demandée, et celle
+     * qu'emploient les bulletins camerounais. L'Académie écrit « 2e », mais
+     * c'est son papier à en-tête, pas le nôtre.
      *
      * @return array{fr: string, en: string}
      */
@@ -109,7 +113,7 @@ class MaquetteBulletin
         $deuxDerniers = $rang % 100;
 
         return [
-            'fr' => $rang.($rang === 1 ? 'er' : 'e'),
+            'fr' => $rang.($rang === 1 ? 'er' : 'è'),
             'en' => $rang.(in_array($deuxDerniers, [11, 12, 13], true)
                 ? 'th'
                 : match ($rang % 10) {

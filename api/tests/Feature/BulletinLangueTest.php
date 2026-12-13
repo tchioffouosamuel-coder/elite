@@ -149,13 +149,14 @@ class BulletinLangueTest extends TestCase
         $this->assertStringContainsString('class="cartouche-maq"', $html);
         $this->assertStringContainsString('class="nom-maq"', $html);
 
-        // Les trois grilles portent l'habillage partagé. L'assertion s'ancre
-        // sur la balise et non sur l'attribut entier : la grille du secondaire
+        // Les quatre grilles portent l'habillage partagé — notes, synthèse,
+        // répartition des cotes, rappel des moyennes. L'assertion s'ancre sur
+        // la balise et non sur l'attribut entier : la grille du secondaire
         // porte une seconde classe, qui l'agrandit sans toucher au primaire.
-        $this->assertSame(3, substr_count($html, '<table class="grille-maq'));
+        $this->assertSame(4, substr_count($html, '<table class="grille-maq'));
 
-        // Et cette seconde classe est bien là, sur les trois.
-        $this->assertSame(3, substr_count($html, 'grille-maq grille-sec'));
+        // Et cette seconde classe est bien là, sur les quatre.
+        $this->assertSame(4, substr_count($html, 'grille-maq grille-sec'));
 
         // Le titre reprend la composition à deux couleurs du primaire.
         $this->assertStringContainsString('class="titre-maq"', $html);
@@ -207,5 +208,83 @@ class BulletinLangueTest extends TestCase
 
         $this->assertStringContainsString($c['eleve']->matricule, $html);
         $this->assertStringNotContainsString('Matricule national', $html);
+    }
+
+    /**
+     * Un rang s'écrit à l'ordinal, et dans la seule langue d'instruction.
+     *
+     * L'école lisait « 4 » là où son bulletin officiel porte « 4è ». Le
+     * primaire les affichait déjà ainsi ; le secondaire montrait un nombre nu.
+     *
+     * L'assertion vise la cellule de rang et non la page entière : le titre
+     * porte « 1st TERM REPORT CARD » dans les deux langues, et chercher « 1st »
+     * partout reviendrait à l'y trouver toujours.
+     */
+    public function test_le_rang_sabrege_a_lordinal_dans_la_langue_de_la_classe(): void
+    {
+        $c = $this->contexte();
+        $html = $this->bulletinHtml($c['classe']->fresh(['school']), $c['trimestre'], $c['eleve']->id);
+
+        // Seul élève noté de la classe : il est premier partout — dans la
+        // grille des matières comme dans le récapitulatif.
+        $this->assertStringContainsString('<td>1er</td>', $html);
+        $this->assertStringContainsString('<b>1er</b>', $html);
+        $this->assertStringNotContainsString('<td>1st</td>', $html);
+    }
+
+    /** Côté anglophone, le même rang s'écrit « 1st » et jamais « 1er ». */
+    public function test_le_rang_suit_langlais_dans_une_classe_anglophone(): void
+    {
+        $c = $this->contexte();
+        $anglophone = SousSysteme::create(['school_id' => $c['school']->id, 'code' => 'EN', 'nom' => 'Anglophone']);
+        $c['classe']->update(['sous_systeme_id' => $anglophone->id]);
+
+        $html = $this->bulletinHtml($c['classe']->fresh(['school', 'sousSysteme']), $c['trimestre'], $c['eleve']->id);
+
+        $this->assertStringContainsString('<td>1st</td>', $html);
+        $this->assertStringNotContainsString('<td>1er</td>', $html);
+    }
+
+    /**
+     * Le pied du bulletin du secondaire, repris du livret de maternelle que
+     * l'école a montré en exemple : un encadré de commentaires, et une vraie
+     * ligne de signatures avec le téléphone de chaque signataire.
+     */
+    public function test_le_secondaire_porte_commentaires_et_signatures(): void
+    {
+        $c = $this->contexte();
+        $c['school']->update(['phone' => '674718218']);
+        $html = $this->bulletinHtml($c['classe']->fresh(['school']), $c['trimestre'], $c['eleve']->id);
+
+        $this->assertStringContainsString('Commentaires', $html);
+        $this->assertStringContainsString('General observations', $html);
+        $this->assertStringContainsString('class="remplir-sec"', $html);
+
+        // Trois signataires, trois lignes à signer.
+        $this->assertStringContainsString('Signature parent', $html);
+        $this->assertStringContainsString('Prof. principal', $html);
+        $this->assertSame(3, substr_count($html, 'class="signature-sec"'));
+
+        // Le téléphone de l'établissement accompagne le chef d'établissement.
+        $this->assertStringContainsString('674718218', $html);
+    }
+
+    /**
+     * Combien de matières dans chaque cote. Demande de l'école : un parent
+     * lit « 3 en C » d'un coup d'œil, au lieu de recompter quinze lignes.
+     */
+    public function test_le_secondaire_compte_les_matieres_par_cote(): void
+    {
+        $c = $this->contexte();
+        $html = $this->bulletinHtml($c['classe']->fresh(['school']), $c['trimestre'], $c['eleve']->id);
+
+        // Les sept cotes du barème figurent toutes, même à zéro.
+        foreach (['A+', 'A', 'B+', 'B', 'C+', 'C', 'D'] as $cote) {
+            $this->assertStringContainsString('<th>'.$cote.'</th>', $html);
+        }
+
+        // L'unique matière est notée 7/20, donc en D : une seule, et six zéros.
+        $this->assertSame(1, substr_count($html, '<td><b>1</b></td>'));
+        $this->assertSame(6, substr_count($html, '<td style="color:#9aa0a6;"><b>0</b></td>'));
     }
 }
