@@ -162,6 +162,15 @@ class BulletinGenerator
              */
             .'table.grille-sec td,table.grille-sec th{font-size:2.4mm;line-height:1;padding:0.2px 1px;}'
             .'table.grille-sec .mini{font-size:2.5mm;line-height:1.25;}'
+            // L'en-tête de l'établissement, resserré pour ce document seul.
+            // Les mentions ministérielles tiennent sur six lignes et l'arrêté
+            // d'ouverture sur une septième : mesuré, l'en-tête prend quarante
+            // millimètres avant que le bulletin ait commencé. Les autres
+            // documents (reçus, bilans) gardent le réglage partagé, ils ont
+            // la place.
+            .'.header-table td{font-size:2.3mm;}'
+            .'.header-table{margin-bottom:2px;}'
+            .'.lh-1{line-height:1.1;}'
             // Commentaires et signatures, repris du livret de maternelle que
             // l'école a montré en exemple : on encadre, et on laisse de quoi
             // écrire à la main.
@@ -216,26 +225,26 @@ class BulletinGenerator
         // liseré rectangulaire autour trahirait le carré d'origine, il saute.
         $photo = $this->photoCirculaire($this->cheminImage($eleve->photo_path));
         $cellulephoto = $photo !== null
-            ? '<img style="width:23mm;height:23mm;" src="'.$this->e($photo).'">'
+            ? '<img style="width:19mm;height:19mm;" src="'.$this->e($photo).'">'
             // Une cellule, seule à honorer une hauteur fixe : mPDF dimensionne
             // un bloc sur son contenu, et le cadre se réduisait aux initiales.
-            : '<table style="width:23mm;"><tr>'
-                .'<td class="photo-maq" style="width:23mm;height:23mm;font-size:7mm;">'
+            : '<table style="width:19mm;"><tr>'
+                .'<td class="photo-maq" style="width:19mm;height:19mm;font-size:6mm;">'
                 .$this->e($this->initiales($eleve)).'</td></tr></table>';
 
         // Pas de `no-border` sur ce tableau : la règle annule par `!important`
         // toute bordure de cellule descendante, et l'emplacement de la photo
         // ne pouvait plus porter la sienne. Les deux cellules la posent elles-
         // mêmes en ligne, ce qui revient au même sans frapper leurs enfants.
-        return '<div class="cartouche-maq"><table style="font-size:2.6mm;"><tr>'
-            .'<td style="border:none;width:27mm;vertical-align:top;">'.$cellulephoto.'</td>'
+        return '<div class="cartouche-maq"><table style="font-size:2.5mm;"><tr>'
+            .'<td style="border:none;width:22mm;vertical-align:top;">'.$cellulephoto.'</td>'
             .'<td class="left" style="border:none;">'
-            .'<div style="font-size:2.7mm;">'.$this->bi("Nom de l'élève", "Student's name", MaquetteBulletin::SECOND).' :</div>'
+            .'<div style="font-size:2.4mm;">'.$this->bi("Nom de l'élève", "Student's name", MaquetteBulletin::SECOND).' :</div>'
             .'<div class="nom-maq">'.$this->e(mb_strtoupper($eleve->nom_complet)).'</div>'
             // Trois champs par ligne à largeur explicite : sans ça, chaque
             // cellule ne prend que la largeur de son texte et laisse une bande
             // vide à droite au lieu de se répartir sur tout le bloc.
-            .'<table class="no-border" style="font-size:2.6mm;margin-top:0.5mm;" width="100%"><tr>'
+            .'<table class="no-border" style="font-size:2.5mm;margin-top:0.2mm;" width="100%"><tr>'
             .$this->champ('Né(e) le', 'Born on', $eleve->date_naissance?->format('d/m/Y'), 32)
             .$this->champ('À', 'At', $eleve->lieu_naissance, 30)
             .$this->champ('Classe', 'Class', $classe->nom, 38)

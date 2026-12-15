@@ -48,8 +48,8 @@ class MaquetteBulletin
     public static function css(): string
     {
         return '.titre-maq{text-align:center;font-weight:bold;font-size:4.2mm;margin:0 0 1mm 0;}'
-            .'.cartouche-maq{border:0.4mm solid '.self::CADRE.';border-radius:3mm;padding:1.5mm 2mm;margin-bottom:1.5mm;}'
-            .'.nom-maq{color:'.self::NOM.';font-size:4.2mm;font-weight:bold;line-height:1.2;}'
+            .'.cartouche-maq{border:0.4mm solid '.self::CADRE.';border-radius:2.5mm;padding:0.8mm 1.5mm;margin-bottom:1mm;}'
+            .'.nom-maq{color:'.self::NOM.';font-size:3.6mm;font-weight:bold;line-height:1.05;}'
             // L'habillage vaut pour les deux grilles. La DENSITÉ — police,
             // interligne, rembourrage — n'est volontairement pas posée ici :
             // le primaire porte une trentaine de lignes et tient sur une page
@@ -71,7 +71,7 @@ class MaquetteBulletin
             // Couleur reposee sur la cellule : mPDF laisse le rouge du nom
             // de l'eleve deborder sur le premier champ qui suit le bloc,
             // qui s'affichait en rouge brique sans rien avoir demande.
-            .'.champ-maq{color:#333;padding:0.3mm 1mm;}'
+            .'.champ-maq{color:#333;padding:0.1mm 1mm;}'
             // Emplacement de la photo manquante. Deux pieges de mPDF ici :
             // il ne rend ni `dashed` ni `dotted`, et la regle
             // `.no-border td{border:none!important}` du cartouche annule
