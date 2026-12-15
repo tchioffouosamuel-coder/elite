@@ -71,18 +71,6 @@ class DocumentGenere extends Model
     }
 
     /**
-     * Documents encore servables pour cette empreinte : prêts, non expirés,
-     * et dont le contenu n'a pas été purgé.
-     */
-    public function scopeReutilisable(Builder $query, string $empreinte): Builder
-    {
-        return $query->where('empreinte', $empreinte)
-            ->where('statut', self::PRET)
-            ->whereNotNull('contenu')
-            ->where(fn (Builder $q) => $q->whereNull('expire_le')->orWhere('expire_le', '>', now()));
-    }
-
-    /**
      * Une demande identique déjà en file ou en cours : inutile d'en lancer une
      * seconde, l'écran peut suivre celle-là. Sans ce garde-fou, un double clic
      * met deux liasses de trente secondes dans la file.

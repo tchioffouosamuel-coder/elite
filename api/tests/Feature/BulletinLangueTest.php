@@ -289,4 +289,28 @@ class BulletinLangueTest extends TestCase
         $this->assertSame(1, substr_count($html, '<td><b>1</b></td>'));
         $this->assertSame(6, substr_count($html, '<td style="color:#9aa0a6;"><b>0</b></td>'));
     }
+
+    /**
+     * Le code QR a quitté son bloc du bas pour la droite de l'encadré de
+     * commentaires, là où personne n'écrit : il coûtait une bande de papier
+     * pour une vignette de seize millimètres.
+     */
+    public function test_le_code_qr_loge_dans_lencadre_de_commentaires(): void
+    {
+        $c = $this->contexte();
+        $html = $this->bulletinHtml($c['classe']->fresh(['school']), $c['trimestre'], $c['eleve']->id);
+
+        $encadre = strpos($html, 'class="bloc-sec"');
+        $qr = strpos($html, 'data:image/png;base64');
+        $signatures = strpos($html, 'class="signature-sec"');
+
+        $this->assertNotFalse($encadre);
+        $this->assertNotFalse($qr);
+        $this->assertGreaterThan($encadre, $qr, "Le code QR doit être dans l'encadré.");
+        $this->assertLessThan($signatures, $qr, 'Le code QR doit précéder les signatures.');
+
+        // La phrase d'explication qui l'accompagnait en bas de page a disparu.
+        $this->assertStringNotContainsString('scannez ce code', $html);
+        $this->assertStringNotContainsString('scan this code', $html);
+    }
 }

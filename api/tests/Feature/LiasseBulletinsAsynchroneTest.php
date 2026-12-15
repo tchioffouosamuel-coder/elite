@@ -160,8 +160,16 @@ class LiasseBulletinsAsynchroneTest extends TestCase
         $this->assertSame('application/pdf', $reponse->headers->get('Content-Type'));
     }
 
-    /** Une liasse déjà prête se ressert telle quelle, sans refabrication. */
-    public function test_une_liasse_prete_est_resservie(): void
+    /**
+     * Une liasse déjà prête n'est plus resservie : on en refabrique une.
+     *
+     * Elle l'était tant que les notes n'avaient pas bougé, ce qui épargnait
+     * trente secondes à qui rouvrait les mêmes bulletins. Mais une mise en
+     * page corrigée, un logo changé, une photo ajoutée ne déplacent pas
+     * l'empreinte — et l'école recevait l'ancienne liasse sans comprendre
+     * pourquoi sa correction n'apparaissait pas.
+     */
+    public function test_une_liasse_prete_est_refabriquee(): void
     {
         $id = $this->demander()->json('data.id');
 
@@ -170,12 +178,25 @@ class LiasseBulletinsAsynchroneTest extends TestCase
 
         Queue::fake();
 
-        $this->demander()
-            ->assertOk()
-            ->assertJsonPath('data.id', $id)
-            ->assertJsonPath('data.statut', DocumentGenere::PRET);
+        $nouveau = $this->demander()->assertOk()->json('data.id');
 
-        Queue::assertNothingPushed();
+        $this->assertNotSame($id, $nouveau);
+        Queue::assertPushed(GenererLiasseBulletins::class);
+    }
+
+    /**
+     * Le double clic reste tenu en respect : une génération identique déjà en
+     * file n'est pas doublée, l'écran suit celle-là.
+     */
+    public function test_une_generation_en_cours_nest_pas_doublee(): void
+    {
+        Queue::fake();
+
+        $premier = $this->demander()->assertOk()->json('data.id');
+        $second = $this->demander()->assertOk()->json('data.id');
+
+        $this->assertSame($premier, $second);
+        Queue::assertPushed(GenererLiasseBulletins::class, 1);
     }
 
     /** Une note corrigée change l'empreinte : la liasse d'avant n'est pas resservie. */

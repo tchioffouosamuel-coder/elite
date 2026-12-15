@@ -118,9 +118,8 @@ class BulletinGenerator
                 .$this->tableauNotes($bulletin, $donnees)
                 .$this->tableauSynthese($bulletin, $donnees)
                 .$this->tableauRappel($bulletin, $donnees['school'])
-                .$this->blocCommentaires()
-                .$this->signatures($donnees)
-                .$this->qrAuthenticite($bulletin['eleve'], $donnees['trimestre']);
+                .$this->blocCommentaires($bulletin['eleve'], $donnees['trimestre'])
+                .$this->signatures($donnees);
         }
 
         if ($vide) {
@@ -172,7 +171,7 @@ class BulletinGenerator
             // n'envoie pas le bulletin sur une seconde feuille.
             .'.bloc-sec{border:0.35mm solid '.MaquetteBulletin::CADRE.';border-radius:2mm;padding:0.8mm 2mm;margin-top:1mm;}'
             .'.titre-sec{color:'.MaquetteBulletin::CADRE.';font-weight:bold;font-size:2.6mm;margin-bottom:0.5mm;}'
-            .'.remplir-sec{border-bottom:0.25mm solid #9fb4ce;height:3.5mm;}'
+            .'.remplir-sec{border:none;border-bottom:0.25mm solid #9fb4ce;height:4mm;}'
             .'.signature-sec{border:none;border-bottom:0.3mm solid #8d9a9c;height:5mm;}'
             .'.tel-sec{font-size:2.2mm;color:'.MaquetteBulletin::SECOND.';}'
             .'</style>';
@@ -556,11 +555,26 @@ class BulletinGenerator
      * bulletin du secondaire n'offrait nulle part où écrire une remarque
      * générale, alors que le conseil de classe en formule une.
      */
-    private function blocCommentaires(): string
+    private function blocCommentaires(Eleve $eleve, Trimestre $trimestre): string
     {
-        return '<div class="bloc-sec">'
+        // Le code QR occupe la droite de l'encadré, là où personne n'écrit :
+        // il tenait un bloc à lui en bas de page, qui coûtait une bande de
+        // papier pour une vignette de seize millimètres.
+        // Les lignes à remplir sont des cellules, non des blocs : mPDF donne
+        // à un <div> logé dans une cellule la largeur de son contenu, et le
+        // trait se réduisait à deux millimètres. Et pas de `no-border` sur ces
+        // tableaux — la règle annule par `!important` toute bordure de cellule
+        // descendante, le trait avec.
+        $lignes = '<table style="width:100%;"><tr><td class="remplir-sec">&nbsp;</td></tr>'
+            .'<tr><td class="remplir-sec">&nbsp;</td></tr></table>';
+
+        return '<div class="bloc-sec"><table><tr>'
+            .'<td class="left" style="border:none;">'
             .'<div class="titre-sec">'.$this->bi('Commentaires', 'General observations', MaquetteBulletin::SECOND).'</div>'
-            .'<div class="remplir-sec">&nbsp;</div></div>';
+            .$lignes.'</td>'
+            .'<td style="border:none;width:20mm;padding-left:2mm;vertical-align:top;">'
+            .$this->qrAuthenticite($eleve, $trimestre).'</td>'
+            .'</tr></table></div>';
     }
 
     /**
@@ -626,26 +640,25 @@ class BulletinGenerator
      * Code QR pointant vers la page publique de vérification d'authenticité
      * (cf. `SignatureBulletin`) : dissuade la présentation d'un bulletin
      * falsifié à un tiers, sans rien stocker en base pour chaque bulletin émis.
+     *
+     * Logé dans l'encadré de commentaires, à droite, où personne n'écrit. Il
+     * tenait un bloc à lui en bas de page, qui coûtait une bande de papier
+     * pour une vignette de seize millimètres.
+     *
+     * Sans légende : la phrase d'explication tenait sur deux lignes, et le
+     * seul mot « Authenticité » se coupait en plein milieu dans une colonne
+     * de vingt millimètres. Un code QR sur un document officiel se scanne
+     * sans qu'on ait à dire ce qu'il est.
      */
     private function qrAuthenticite(Eleve $eleve, Trimestre $trimestre): string
     {
-        $phrases = $this->langues(
-            'scannez ce code pour vérifier ce bulletin en ligne.',
-            'scan this code to verify this report card online.',
-        );
-
         $qr = (new Builder)->build(
             data: SignatureBulletin::lienVerification($eleve->id, $trimestre->id),
             size: 140,
             margin: 2,
         );
 
-        return '<table class="no-border" style="margin-top:1mm;"><tr>'
-            .'<td style="width:12%;border:none;padding:0;"><img src="'.$qr->getDataUri().'" style="width:16mm;height:16mm;"></td>'
-            .'<td style="border:none;padding:0 0 0 2mm;font-size:2.3mm;color:'.self::ARDOISE.';">'
-            .$this->bi('Authenticité', 'Authenticity').' : '.$this->e($phrases[0]).'<br>'
-            .'<span style="color:'.self::ACCENT.';">'.$this->e(mb_strtoupper(mb_substr($phrases[1], 0, 1)).mb_substr($phrases[1], 1)).'</span></td>'
-            .'</tr></table>';
+        return '<img src="'.$qr->getDataUri().'" style="width:16mm;height:16mm;">';
     }
 
     /** Cachet et signature composés en une image (la signature traverse le cachet), dans le cartouche de visa. */

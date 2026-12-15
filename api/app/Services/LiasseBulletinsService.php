@@ -13,34 +13,32 @@ use App\Models\User;
 use Illuminate\Support\Str;
 
 /**
- * Demande de liasse : réutiliser ce qui existe, ou mettre un travail en file.
+ * Demande de liasse : mettre un travail en file, sauf s'il y tourne déjà.
  *
- * Trois cas, et un seul déclenche une génération. Si une liasse identique est
- * déjà prête et encore valide, on la rend telle quelle — rouvrir des
- * bulletins ne doit pas coûter trente secondes de plus. Si une génération
- * identique est déjà en cours, on rend celle-là plutôt que d'en lancer une
- * seconde, qu'un double clic suffirait sinon à provoquer. Sinon seulement,
- * on crée le document et on met le travail en file.
+ * Une liasse déjà produite n'est plus resservie. Elle l'était tant que
+ * l'empreinte — notes, observations, appréciations — n'avait pas bougé, ce
+ * qui épargnait trente secondes à qui rouvrait les mêmes bulletins. Mais
+ * cette empreinte ne voit que les données : une mise en page corrigée, un
+ * logo changé, une photo ajoutée ne la déplacent pas d'un cheveu, et l'école
+ * recevait l'ancienne liasse sans comprendre pourquoi sa correction
+ * n'apparaissait pas. Un document faux servi instantanément vaut moins qu'un
+ * document juste servi en trente secondes.
+ *
+ * Reste le garde-fou contre le double clic : une génération identique déjà
+ * en file n'est pas doublée, l'écran suit celle-là.
  */
 class LiasseBulletinsService extends BaseService
 {
-    /**
-     * Version de l'empreinte. À changer quand la mise en page évolue : les
-     * liasses déjà produites ne correspondent plus au document attendu, et
-     * doivent être refabriquées plutôt que resservies.
-     */
-    private const VERSION = 'v1';
-
     public function demander(Classe $classe, Trimestre $trimestre, ?User $user, bool $primaire, bool $forcer = false): DocumentGenere
     {
         $empreinte = $this->empreinte($classe, $trimestre, $primaire);
 
         if (! $forcer) {
-            $existant = DocumentGenere::forSchool([(int) $classe->school_id])->reutilisable($empreinte)->latest()->first()
-                ?? DocumentGenere::forSchool([(int) $classe->school_id])->enCoursPour($empreinte)->latest()->first();
+            $enCours = DocumentGenere::forSchool([(int) $classe->school_id])
+                ->enCoursPour($empreinte)->latest()->first();
 
-            if ($existant !== null) {
-                return $existant;
+            if ($enCours !== null) {
+                return $enCours;
             }
         }
 
@@ -67,15 +65,18 @@ class LiasseBulletinsService extends BaseService
     }
 
     /**
-     * Ce qui distingue une liasse d'une autre.
+     * Ce qui distingue une demande d'une autre, le temps qu'elle tourne.
      *
-     * La classe et le trimestre ne suffisent pas : une note corrigée doit
-     * donner un nouveau document, sans quoi l'école rouvrirait indéfiniment
-     * la version d'avant la correction. On y joint donc l'état des trois
-     * tables que le bulletin lit et qui bougent au quotidien — les notes, les
-     * observations, les appréciations de séquence — sous la forme de leur
-     * dernière modification et de leur nombre. Le nombre compte autant que la
-     * date : une suppression ne déplace aucune date de modification.
+     * Elle ne sert plus à resservir un document : seulement à reconnaître
+     * qu'une demande identique est déjà en file, pour qu'un double clic ne
+     * mette pas deux liasses de trente secondes à la suite.
+     *
+     * La classe et le trimestre ne suffiraient pas : une note corrigée en
+     * cours de génération fait une autre liasse, et l'écran doit suivre la
+     * sienne. On y joint donc l'état des trois tables que le bulletin lit et
+     * qui bougent au quotidien — notes, observations, appréciations de
+     * séquence — par leur dernière modification et leur nombre. Le nombre
+     * compte autant que la date : une suppression ne déplace aucune date.
      */
     private function empreinte(Classe $classe, Trimestre $trimestre, bool $primaire): string
     {
@@ -94,7 +95,6 @@ class LiasseBulletinsService extends BaseService
             ->selectRaw('COUNT(*) as n, MAX(updated_at) as t')->first();
 
         return hash('xxh128', implode('|', [
-            self::VERSION,
             $primaire ? 'primaire' : 'secondaire',
             $classe->id,
             $trimestre->id,
