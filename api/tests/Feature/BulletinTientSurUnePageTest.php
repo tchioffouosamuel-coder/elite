@@ -12,11 +12,14 @@ use App\Models\Note;
 use App\Models\Personnel;
 use App\Models\School;
 use App\Models\Sequence;
+use App\Models\Setting;
 use App\Models\SousSysteme;
 use App\Models\Trimestre;
 use App\Services\BulletinService;
 use App\Support\Pdf\BulletinGenerator;
+use App\Support\Pdf\MpdfFactory;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use ReflectionMethod;
 use Tests\TestCase;
 
 /**
@@ -49,6 +52,34 @@ class BulletinTientSurUnePageTest extends TestCase
         $this->assertSame(3, $pages, 'Le bulletin déborde sur une seconde page.');
     }
 
+    /**
+     * Aucune page blanche entre deux bulletins.
+     *
+     * Le saut de page était posé d'office à partir du deuxième élève. Quand
+     * le précédent remplissait sa feuille jusqu'en bas, mPDF avait déjà
+     * basculé seul sur une page neuve, et le saut explicite en ouvrait une
+     * seconde — vide. Sept élèves donnaient quatorze pages, dont sept
+     * blanches, ce qui se lisait comme un débordement.
+     */
+    public function test_aucune_page_blanche_ne_separe_deux_bulletins(): void
+    {
+        $generateur = new BulletinGenerator;
+        $mpdf = MpdfFactory::make(['orientation' => 'P', 'margin_top' => 8, 'margin_bottom' => 8]);
+        $saut = new ReflectionMethod($generateur, 'sautAvant');
+
+        // Le premier bulletin n'ouvre jamais de page.
+        $this->assertSame('', $saut->invoke($generateur, $mpdf, 0));
+
+        // La plume est en haut d'une page vierge : mPDF y a déjà basculé,
+        // en ouvrir une seconde la laisserait blanche.
+        $mpdf->y = $mpdf->tMargin;
+        $this->assertSame('', $saut->invoke($generateur, $mpdf, 1));
+
+        // Du contenu occupe la page : il faut bien en ouvrir une.
+        $mpdf->y = $mpdf->tMargin + 50;
+        $this->assertSame('<pagebreak />', $saut->invoke($generateur, $mpdf, 1));
+    }
+
     private function liasse(): string
     {
         $school = School::create([
@@ -59,6 +90,12 @@ class BulletinTientSurUnePageTest extends TestCase
             'header_fr' => "REPUBLIQUE DU CAMEROUN\nPaix - Travail - Patrie\nMINISTERE DES ENSEIGNEMENTS SECONDAIRES\nREGION DE L'EST\nDEPARTEMENT DU LOM ET DJEREM\nCOLLEGE TECHNIQUE ET COMMERCIAL BILINGUE ELITES",
             'header_en' => "REPUBLIC OF CAMEROON\nPeace - Work - Fatherland\nMINISTRY OF SECONDARY EDUCATION\nEAST REGION\nLOM AND DJEREM DIVISION\nELITES BILINGUAL TECHNICAL AND COMMERCIAL COLLEGE",
         ]);
+        // L'arrêté d'ouverture, que le papier à en-tête de l'école porte sous
+        // les trois colonnes. Il ne pèse que trois millimètres, et ce sont
+        // exactement ceux qui faisaient basculer le bulletin.
+        Setting::set($school->id, 'entete_bandeau',
+            "Autorisation d'ouverture N° : 102/J1/7/A/MINEDUB/SG/DSEPB/SDAAP DU 29 JUIN 2015");
+
         $annee = AnneeScolaire::create(['school_id' => $school->id, 'libelle' => '2026-2027',
             'date_debut' => '2026-09-01', 'date_fin' => '2027-07-15', 'is_active' => true]);
         $trimestre = Trimestre::create(['annee_scolaire_id' => $annee->id, 'libelle' => 'Trimestre 1',

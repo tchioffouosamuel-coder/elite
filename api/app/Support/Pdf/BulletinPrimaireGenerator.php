@@ -153,7 +153,7 @@ class BulletinPrimaireGenerator
         $mpdf->WriteHTML($this->styles(), HTMLParserMode::HEADER_CSS);
 
         foreach ($this->pages($donnees) as $rang => $page) {
-            $mpdf->WriteHTML(($rang > 0 ? '<pagebreak />' : '').$page, HTMLParserMode::HTML_BODY);
+            $mpdf->WriteHTML($this->sautAvant($mpdf, $rang).$page, HTMLParserMode::HTML_BODY);
 
             // La photo ronde de cette page vient d'être lue par mPDF : son PNG
             // temporaire n'a plus de raison d'attendre la fin de la liasse.
@@ -161,6 +161,30 @@ class BulletinPrimaireGenerator
             // gardés jusqu'au bout.
             $this->nettoyerPhotosTemporaires();
         }
+    }
+
+    /**
+     * Le saut de page à poser avant un bulletin — s'il en faut un.
+     *
+     * Le saut était systématique à partir du deuxième élève, et c'est ce qui
+     * glissait une page blanche entre deux bulletins. Quand le précédent
+     * remplit sa page jusqu'en bas, mPDF a déjà basculé tout seul sur une
+     * feuille neuve : le `<pagebreak />` explicite en ouvrait alors une
+     * seconde, vide. Une classe de dix-huit matières y passait à quatorze
+     * pages pour sept élèves, dont sept blanches — ce qui se lisait, à
+     * raison, comme un débordement.
+     *
+     * On ne saute donc que si la plume n'est pas déjà en haut d'une page
+     * vierge. La marge haute est le repère : mPDF y ramène `y` après chaque
+     * changement de page.
+     */
+    private function sautAvant(Mpdf $mpdf, int $rang): string
+    {
+        if ($rang === 0) {
+            return '';
+        }
+
+        return $mpdf->y > $mpdf->tMargin + 0.1 ? '<pagebreak />' : '';
     }
 
     /**
