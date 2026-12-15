@@ -277,6 +277,11 @@ class BulletinPrimaireGenerator
             // Bulletin du primaire : l'habillage de la maquette, partagé
             // depuis l'alignement du bulletin du secondaire.
             .MaquetteBulletin::css()
+            // Densité propre au primaire : jusqu'à une trentaine de lignes,
+            // et une page à ne pas dépasser. Gagner 0,3 mm par ligne en
+            // resserrant police et interligne fait plusieurs centimètres au
+            // total — c'est ce qui ramène le bulletin sur une seule page.
+            .'table.grille-maq td,table.grille-maq th{font-size:2.4mm;line-height:1;padding:0.2px 1px;}'
             .'</style>';
     }
 

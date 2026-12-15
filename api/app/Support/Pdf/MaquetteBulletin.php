@@ -50,13 +50,22 @@ class MaquetteBulletin
         return '.titre-maq{text-align:center;font-weight:bold;font-size:4.2mm;margin:0 0 1mm 0;}'
             .'.cartouche-maq{border:0.4mm solid '.self::CADRE.';border-radius:3mm;padding:1.5mm 2mm;margin-bottom:1.5mm;}'
             .'.nom-maq{color:'.self::NOM.';font-size:4.2mm;font-weight:bold;line-height:1.2;}'
-            .'table.grille-maq th{background:#fff;color:'.self::CADRE.';border-color:'.self::CADRE.';}'
-            .'table.grille-maq td{border-color:#9fb4ce;}'
-            .'table.grille-maq td,table.grille-maq th{font-size:2.4mm;line-height:1;padding:0.2px 1px;}'
+            // L'habillage vaut pour les deux grilles. La DENSITÉ — police,
+            // interligne, rembourrage — n'est volontairement pas posée ici :
+            // le primaire porte une trentaine de lignes et tient sur une page
+            // au millimètre près, le secondaire une par matière. Chacun la
+            // déclare chez lui, sur son propre sélecteur.
+            //
+            // Deux classes sur un même tableau seraient un piège : la règle la
+            // plus spécifique l'emporte, pas la dernière écrite, et une
+            // surcharge posée sur `.grille-sec td` perdrait en silence contre
+            // `table.grille-maq td`. Chaque bulletin a donc sa classe à lui.
+            .'table.grille-maq th,table.grille-sec th{background:#fff;color:'.self::CADRE.';border-color:'.self::CADRE.';}'
+            .'table.grille-maq td,table.grille-sec td{border-color:#9fb4ce;}'
             // Une note sous la moitié de son barème se lit en rouge : sur
             // quarante lignes de chiffres, c'est ce qui saute aux yeux de la
             // famille avant tout commentaire.
-            .'table.grille-maq td.note-basse{color:#c0392b;}'
+            .'table.grille-maq td.note-basse,table.grille-sec td.note-basse{color:#c0392b;}'
             .'.seq-paire{background:'.self::SEQ_PAIRE.';}'
             .'.maq-lbl{color:'.self::CADRE.';font-weight:bold;}'
             // Couleur reposee sur la cellule : mPDF laisse le rouge du nom
@@ -70,7 +79,7 @@ class MaquetteBulletin
             // Le cadre se pose donc sur un bloc, avec un trait plein.
             .'.photo-maq{border:0.35mm solid '.self::CADRE.';text-align:center;'
             .'vertical-align:middle;font-weight:bold;color:'.self::CADRE.';}'
-            .'table.grille-maq .total-row td{background:#e8eff8;color:'.self::CADRE.';}'
+            .'table.grille-maq .total-row td,table.grille-sec .total-row td{background:#e8eff8;color:'.self::CADRE.';}'
             // Blocs encadrés du pied : même cadre bleu que le cartouche, en
             // place des filets gris et des en-têtes verts.
             .'table.bloc-maq{width:100%;border-collapse:collapse;margin:0 0 1mm 0;}'

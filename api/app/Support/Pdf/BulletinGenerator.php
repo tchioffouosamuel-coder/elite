@@ -145,21 +145,35 @@ class BulletinGenerator
         // L'habillage de la maquette de l'école, le même qu'au primaire et à
         // la maternelle : on encadre au lieu de remplir ({@see MaquetteBulletin}).
         return '<style>'.$this->stylesBase().MaquetteBulletin::css()
-            // La grille du secondaire respire plus que celle du primaire, qui
-            // partage les mêmes classes. Le primaire porte jusqu'à une
-            // trentaine de lignes et tient sur une page au millimètre près ;
-            // le bulletin du secondaire en compte une par matière et laissait
-            // le tiers inférieur de la page vide. Il rend donc cet espace à la
-            // lisibilité, sans toucher au réglage partagé.
-            .'.grille-sec td,.grille-sec th{font-size:2.8mm;line-height:1.3;padding:0.5mm 1px;}'
-            .'.grille-sec .mini{font-size:2.5mm;line-height:1.25;}'
+            /*
+             * La grille du secondaire garde la densité du primaire, et pour
+             * la même raison : la place manque.
+             *
+             * L'école a demandé un texte plus grand. Mesuré : à 2,5 mm, une
+             * classe de quatorze matières ne tient plus sur une page. Or
+             * vingt-neuf des trente-quatre classes d'Elites-tech en comptent
+             * quatorze ou plus — l'agrandissement n'aurait profité qu'à cinq
+             * classes, en envoyant les autres sur une seconde feuille.
+             *
+             * La densité est déclarée ici plutôt que dans MaquetteBulletin,
+             * qui ne porte plus que l'habillage : deux classes sur un même
+             * tableau seraient un piège, car la règle la plus spécifique
+             * l'emporte sur la dernière écrite, et une surcharge posée sur
+             * `.grille-sec td` perdrait en silence contre `table.grille-maq td`.
+             */
+            .'table.grille-sec td,table.grille-sec th{font-size:2.4mm;line-height:1;padding:0.2px 1px;}'
+            .'table.grille-sec .mini{font-size:2.5mm;line-height:1.25;}'
             // Commentaires et signatures, repris du livret de maternelle que
             // l'école a montré en exemple : on encadre, et on laisse de quoi
             // écrire à la main.
-            .'.bloc-sec{border:0.35mm solid '.MaquetteBulletin::CADRE.';border-radius:2.5mm;padding:1.5mm 2mm;margin-top:1.5mm;}'
-            .'.titre-sec{color:'.MaquetteBulletin::CADRE.';font-weight:bold;font-size:2.8mm;margin-bottom:1mm;}'
-            .'.remplir-sec{border-bottom:0.25mm solid #9fb4ce;height:4.5mm;margin-bottom:1.5mm;}'
-            .'.signature-sec{border:none;border-bottom:0.3mm solid #8d9a9c;height:7mm;}'
+            // Serré : ces deux blocs sont venus s'ajouter sous une grille qui
+            // occupait déjà la page entière dans les classes à dix-huit
+            // matières. Chaque millimètre repris ici est un millimètre qui
+            // n'envoie pas le bulletin sur une seconde feuille.
+            .'.bloc-sec{border:0.35mm solid '.MaquetteBulletin::CADRE.';border-radius:2mm;padding:0.8mm 2mm;margin-top:1mm;}'
+            .'.titre-sec{color:'.MaquetteBulletin::CADRE.';font-weight:bold;font-size:2.6mm;margin-bottom:0.5mm;}'
+            .'.remplir-sec{border-bottom:0.25mm solid #9fb4ce;height:3.5mm;}'
+            .'.signature-sec{border:none;border-bottom:0.3mm solid #8d9a9c;height:5mm;}'
             .'.tel-sec{font-size:2.2mm;color:'.MaquetteBulletin::SECOND.';}'
             .'</style>';
     }
@@ -324,7 +338,7 @@ class BulletinGenerator
             }
         }
 
-        return '<table class="grille-maq grille-sec">'.$entete.$corps.'</table>';
+        return '<table class="grille-sec">'.$entete.$corps.'</table>';
     }
 
     /**
@@ -402,7 +416,7 @@ class BulletinGenerator
             $this->libelleMention($bulletin['mention_conduite']),
         ])->filter()->implode(' · ') ?: '—';
 
-        return '<table class="grille-maq grille-sec"><tr>'
+        return '<table class="grille-sec"><tr>'
             .'<th style="width:25%;">'.$this->bi('Travail', 'Work', MaquetteBulletin::CADRE).'</th>'
             .'<th style="width:20%;">'.$this->bi('Conduite', 'Conduct', MaquetteBulletin::CADRE).'</th>'
             .'<th style="width:35%;">'.$this->bi('Appréciations', 'Remarks', MaquetteBulletin::CADRE).'</th>'
@@ -471,7 +485,7 @@ class BulletinGenerator
             $corps .= '<td'.($nombre === 0 ? ' style="color:#9aa0a6;"' : '').'><b>'.$nombre.'</b></td>';
         }
 
-        return '<table class="grille-maq grille-sec"><tr>'.$entete.'</tr><tr>'.$corps.'</tr></table>';
+        return '<table class="grille-sec"><tr>'.$entete.'</tr><tr>'.$corps.'</tr></table>';
     }
 
     /**
@@ -515,7 +529,7 @@ class BulletinGenerator
         $corps .= '</tr>';
 
         return '<span class="legende">'.$this->legendeSigles().'</span>'
-            .'<table class="grille-maq grille-sec">'.$entete.$corps.'</table>';
+            .'<table class="grille-sec">'.$entete.$corps.'</table>';
     }
 
     /**
@@ -546,7 +560,7 @@ class BulletinGenerator
     {
         return '<div class="bloc-sec">'
             .'<div class="titre-sec">'.$this->bi('Commentaires', 'General observations', MaquetteBulletin::SECOND).'</div>'
-            .'<div class="remplir-sec">&nbsp;</div><div class="remplir-sec">&nbsp;</div></div>';
+            .'<div class="remplir-sec">&nbsp;</div></div>';
     }
 
     /**
@@ -605,7 +619,7 @@ class BulletinGenerator
                 : '<td class="signature-sec">&nbsp;</td>';
         }
 
-        return '<table style="margin-top:2mm;font-size:2.5mm;"><tr>'.$titres.'</tr><tr>'.$lignes.'</tr></table>';
+        return '<table style="margin-top:1mm;font-size:2.4mm;"><tr>'.$titres.'</tr><tr>'.$lignes.'</tr></table>';
     }
 
     /**

@@ -153,10 +153,12 @@ class BulletinLangueTest extends TestCase
         // répartition des cotes, rappel des moyennes. L'assertion s'ancre sur
         // la balise et non sur l'attribut entier : la grille du secondaire
         // porte une seconde classe, qui l'agrandit sans toucher au primaire.
-        $this->assertSame(4, substr_count($html, '<table class="grille-maq'));
+        $this->assertSame(4, substr_count($html, '<table class="grille-sec"'));
 
-        // Et cette seconde classe est bien là, sur les quatre.
-        $this->assertSame(4, substr_count($html, 'grille-maq grille-sec'));
+        // Une seule classe par tableau, et jamais deux : la règle la plus
+        // spécifique l'emporte sur la dernière écrite, et une surcharge posée
+        // sur un second nom de classe perdrait en silence.
+        $this->assertStringNotContainsString('grille-maq grille-sec', $html);
 
         // Le titre reprend la composition à deux couleurs du primaire.
         $this->assertStringContainsString('class="titre-maq"', $html);
