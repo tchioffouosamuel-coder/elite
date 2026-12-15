@@ -54,6 +54,38 @@ class CacheRendus
         return $contenu;
     }
 
+    /**
+     * Le CHEMIN d'un rendu mémorisé, plutôt que son contenu.
+     *
+     * mPDF lit ses images sur le disque : lui rendre des octets obligerait à
+     * les réécrire dans un fichier temporaire à chaque page, ce qui annulerait
+     * le bénéfice du cache. Rend `null` si rien n'a pu être écrit — l'appelant
+     * se rabat alors sur sa fabrication directe.
+     *
+     * @param  Closure(): ?string  $produire
+     */
+    public static function cheminMemorise(string $empreinte, Closure $produire): ?string
+    {
+        $chemin = self::chemin($empreinte);
+
+        if (is_file($chemin) && filesize($chemin) > 0) {
+            // Date de dernier accès : la purge garde ce qu'on relit encore.
+            @touch($chemin);
+
+            return $chemin;
+        }
+
+        $contenu = $produire();
+
+        if ($contenu === null || $contenu === '') {
+            return null;
+        }
+
+        self::ecrire($chemin, $contenu);
+
+        return is_file($chemin) ? $chemin : null;
+    }
+
     /** Chemin absolu du dossier de cache, créé à la volée. */
     public static function dossier(): string
     {

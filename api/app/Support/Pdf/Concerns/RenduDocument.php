@@ -2,6 +2,7 @@
 
 namespace App\Support\Pdf\Concerns;
 
+use App\Console\Commands\PurgerCacheRendus;
 use App\Models\Eleve;
 use App\Models\School;
 use App\Models\Setting;
@@ -9,6 +10,7 @@ use App\Models\Trimestre;
 use App\Services\SettingsCatalog;
 use App\Services\VisaComposeService;
 use App\Support\LangueDocument;
+use App\Support\Pdf\CacheRendus;
 use App\Support\Pdf\EnTeteHtml;
 use App\Support\TitreSignataire;
 use Illuminate\Support\Facades\Http;
@@ -105,6 +107,13 @@ trait RenduDocument
             .'<span class="titre-en">'.$this->e($second).'</span>';
     }
 
+    /**
+     * Côté du disque rond, en pixels. 23 mm à l'impression, soit un peu plus
+     * de 300 dpi : au-delà on encode puis on décode des pixels que le papier
+     * ne rend pas.
+     */
+    private const PHOTO_RONDE_PX = 280;
+
     /** Photos rondes fabriquées pour le rendu en cours, à supprimer une fois le PDF produit. @var list<string> */
     private array $photosTemporaires = [];
 
@@ -126,15 +135,42 @@ trait RenduDocument
             return $chemin;
         }
 
+        /*
+         * Le découpage est mémorisé sur disque, et c'est lui qui coûte.
+         *
+         * Mesuré sur vingt élèves : les photos doublaient le temps de
+         * fabrication d'une liasse — décoder le JPEG, le recadrer, l'arrondir
+         * et le réencoder, pour chaque élève, à chaque génération. Or le
+         * disque rond est une fonction pure de la photo source : à fichier
+         * identique, image identique.
+         *
+         * La clé porte le chemin, la date et la taille du fichier source :
+         * une photo remplacée produit une autre clé, sans invalidation à
+         * gérer ni risque de servir le visage d'avant. Le fichier mémorisé
+         * n'est donc PAS joint aux temporaires de la page — il doit survivre
+         * au rendu, c'est tout son intérêt. {@see PurgerCacheRendus} s'en
+         * charge.
+         */
+        $empreinte = 'photo-ronde:'.$chemin.':'.(@filemtime($chemin) ?: 0).':'.(@filesize($chemin) ?: 0).':'.self::PHOTO_RONDE_PX;
+
+        return CacheRendus::cheminMemorise($empreinte, fn () => $this->composerDisque($chemin)) ?? $chemin;
+    }
+
+    /**
+     * Le disque rond lui-même, en octets PNG. Rend `null` si la source est
+     * illisible — l'appelant garde alors l'image d'origine, carrée.
+     */
+    private function composerDisque(string $chemin): ?string
+    {
         $brut = @file_get_contents($chemin);
         $source = $brut !== false ? @imagecreatefromstring($brut) : false;
 
         if ($source === false) {
-            return $chemin;
+            return null;
         }
 
         $cote = min(imagesx($source), imagesy($source));
-        $taille = 420;
+        $taille = self::PHOTO_RONDE_PX;
 
         $disque = imagecreatetruecolor($taille, $taille);
         imagealphablending($disque, false);
@@ -170,21 +206,15 @@ trait RenduDocument
             }
         }
 
-        $base = tempnam(sys_get_temp_dir(), 'bul_photo_');
-        @unlink($base);
-        $fichier = $base.'.png';
-        $ecrit = @imagepng($disque, $fichier);
+        // Compression légère : ce PNG est relu par mPDF, pas transporté sur
+        // un réseau. Le compresser à fond paierait du calcul pour des octets
+        // que personne ne déplace.
+        ob_start();
+        $ecrit = @imagepng($disque, null, 1);
+        $octets = (string) ob_get_clean();
         imagedestroy($disque);
 
-        if (! $ecrit) {
-            @unlink($fichier);
-
-            return $chemin;
-        }
-
-        $this->photosTemporaires[] = $fichier;
-
-        return $fichier;
+        return $ecrit && $octets !== '' ? $octets : null;
     }
 
     /**
