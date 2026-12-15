@@ -11,6 +11,8 @@ use App\Services\VisaComposeService;
 use App\Support\LangueDocument;
 use App\Support\Pdf\EnTeteHtml;
 use App\Support\TitreSignataire;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
 
 /**
  * Primitives communes aux documents mPDF de l'établissement : palette, échappement,
@@ -185,6 +187,16 @@ trait RenduDocument
         return $fichier;
     }
 
+    /**
+     * Images rapatriées pour CE rendu, par chemin de stockage. Un `null`
+     * marque une image qu'on a déjà cherchée en vain : logo et filigrane
+     * reviennent à chaque page, et une classe de cinquante élèves les
+     * redemanderait cinquante fois.
+     *
+     * @var array<string, string|null>
+     */
+    private array $imagesDistantes = [];
+
     /** Jette les PNG ronds du rendu : mPDF les a lus au WriteHTML, plus personne n'en a besoin. */
     protected function nettoyerPhotosTemporaires(): void
     {
@@ -193,6 +205,20 @@ trait RenduDocument
         }
 
         $this->photosTemporaires = [];
+    }
+
+    /**
+     * Les images rapatriées survivent au nettoyage de page : le logo et le
+     * filigrane servent à toutes. Elles partent avec le générateur, une fois
+     * le document rendu.
+     */
+    public function __destruct()
+    {
+        foreach ($this->imagesDistantes as $fichier) {
+            if ($fichier !== null) {
+                @unlink($fichier);
+            }
+        }
     }
 
     /**
@@ -253,7 +279,67 @@ trait RenduDocument
 
         $complet = storage_path('app/public/'.ltrim($path, '/'));
 
-        return is_file($complet) ? $complet : null;
+        return is_file($complet) ? $complet : $this->rapatrier(ltrim($path, '/'));
+    }
+
+    /**
+     * L'image, rapatriée depuis le stockage public quand elle manque au disque.
+     *
+     * Les documents fabriqués en arrière-plan le sont par un worker qui ne
+     * partage pas le disque du serveur web : il ne trouvait aucune photo,
+     * aucun logo, aucun cachet, et chaque liasse de classe sortait avec des
+     * initiales à la place des visages. Les fichiers, eux, sont bien là — le
+     * serveur web les sert sans broncher.
+     *
+     * C'est un pansement, pas le remède : le remède est un volume partagé
+     * entre les deux. Tant qu'il n'existe pas, mieux vaut un aller-retour
+     * réseau par image qu'un bulletin officiel sans photo.
+     *
+     * Un échec ne coûte rien : on retombe sur le repli d'avant — les
+     * initiales — exactement comme aujourd'hui.
+     */
+    private function rapatrier(string $chemin): ?string
+    {
+        if (array_key_exists($chemin, $this->imagesDistantes)) {
+            return $this->imagesDistantes[$chemin];
+        }
+
+        // Mémorisé avant l'appel : une image introuvable ne doit être
+        // redemandée ni à la page suivante, ni pour l'élève suivant.
+        $this->imagesDistantes[$chemin] = null;
+
+        try {
+            $reponse = Http::timeout(5)->get($this->urlPublique($chemin));
+
+            if (! $reponse->successful() || $reponse->body() === '') {
+                return null;
+            }
+
+            $fichier = tempnam(sys_get_temp_dir(), 'img-');
+            file_put_contents($fichier, $reponse->body());
+
+            return $this->imagesDistantes[$chemin] = $fichier;
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    /**
+     * L'adresse publique du fichier.
+     *
+     * Derrière un proxy qui termine le TLS sans l'annoncer, Laravel compose un
+     * `http://hôte:443/...` que nginx refuse par un 400 — le port 443 est
+     * celui du HTTPS, par définition. Sans cette correction le rapatriement
+     * échouerait toujours, et silencieusement.
+     */
+    private function urlPublique(string $chemin): string
+    {
+        $url = Storage::disk('public')->url($chemin);
+        $parts = parse_url($url);
+
+        return ($parts['port'] ?? null) === 443 && ($parts['scheme'] ?? '') === 'http'
+            ? 'https://'.$parts['host'].($parts['path'] ?? '')
+            : $url;
     }
 
     /**
